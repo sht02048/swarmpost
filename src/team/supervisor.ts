@@ -9,8 +9,8 @@ import { findAgentProcesses, ProcessTree } from "../runner/process-tree.ts";
 import { BoardServer } from "../tools/board-server.ts";
 import { saveOperatorAccess } from "../tools/operator-access.ts";
 import { type Config, loadConfig } from "./config.ts";
-import type { AgentRecord, TeamDatabase } from "./database.ts";
-import { readManifest, type TeamFolder } from "./folder.ts";
+import { type AgentRecord, isRunning, type TeamDatabase } from "./database.ts";
+import { agentFolder, readManifest, type TeamFolder } from "./folder.ts";
 import { LEAD } from "./lead.ts";
 import { describeError } from "./operator-error.ts";
 import { addPullRequests, createDefaultReport, readReport, saveReport } from "./report.ts";
@@ -86,16 +86,21 @@ export class Supervisor {
     const agents = this.#database.read()?.agents ?? [];
     const leaders = await findAgentProcesses(agents.map(({ sessionId }) => sessionId));
     await Promise.all(leaders.map((leader) => new ProcessTree(leader).end()));
-    using ranges = new PortRanges(this.#team.portLocks);
-    for (const { state, firstPort } of agents) {
+    using ranges = new PortRanges();
+    for (const { name, state, firstPort } of agents) {
       if (state !== "gone" && firstPort !== null) {
-        await ranges.endServersLeftOn(firstPort);
+        await ranges.endServersLeftOn(firstPort, agentFolder(this.#team, name).root);
       }
     }
     return agents;
   }
 
   async #endTeam(ending: Ending): Promise<void> {
+    for (const agent of this.#database.read()?.agents ?? []) {
+      if (isRunning(agent)) {
+        this.#database.endAgent(agent.name, "gone");
+      }
+    }
     await this.#closeRepository(ending);
     try {
       await this.#save(await this.#closeReport(ending));

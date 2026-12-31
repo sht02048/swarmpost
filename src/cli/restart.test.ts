@@ -131,7 +131,8 @@ describe.concurrent("an agent that dies", () => {
 describe.concurrent("an agent that keeps dying", () => {
   it("stays dead after three restarts, and lead gets its last error and its tasks", async () => {
     const dying = [
-      { do: "complain" as const, text: "older line" },
+      { do: "complain" as const, text: "Authorization: Basic made-up" },
+      { do: "complain" as const, text: "MY_SECRET_ACCESS_KEY=made-up run --token made-up" },
       { do: "complain" as const, text: "fatal: no model, api_key=made-up-value, Bearer made-up" },
       EXIT,
     ];

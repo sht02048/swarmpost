@@ -8,6 +8,7 @@ import type { TeamFolder } from "./folder.ts";
 import { OperatorError } from "./operator-error.ts";
 
 export const READY = "ready";
+export const STOP_NOW_SIGNAL = "SIGQUIT";
 export const WRAP_UP_SIGNAL = "SIGUSR2";
 export const supervisorModeSchema = z.enum(["run", "resume", "end-orphans"]);
 

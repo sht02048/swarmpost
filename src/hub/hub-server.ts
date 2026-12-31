@@ -1,6 +1,6 @@
 import { type ChildProcess, spawn } from "node:child_process";
 import { once } from "node:events";
-import { mkdtemp, realpath, rm } from "node:fs/promises";
+import { lstat, mkdtemp, realpath, rm } from "node:fs/promises";
 import { createServer, type Server, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
@@ -39,6 +39,11 @@ export class HubServer implements AsyncDisposable {
 
   async reconnect(clone: string): Promise<void> {
     const settings = join(clone, ".git/config");
+    for (const path of [dirname(settings), settings]) {
+      if ((await lstat(path)).isSymbolicLink()) {
+        throw new Error(`${path} is a link, so its origin cannot be changed safely`);
+      }
+    }
     await runGit(["config", "--file", settings, "remote.origin.url", this.#address]);
   }
 

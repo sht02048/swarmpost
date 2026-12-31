@@ -392,6 +392,7 @@ export class Roster {
     const { name, tools, folder, sessionId } = identity;
     const record = this.#recordOf(name);
     const stopTools = new AbortController();
+    database.reviveAgent(name);
     let hasAnswered = false;
     const process = await this.#launcher.start({
       name,
@@ -421,7 +422,6 @@ export class Roster {
     if (process === undefined) {
       return undefined;
     }
-    database.reviveAgent(name);
     return { process, stopTools };
   }
 
@@ -446,7 +446,7 @@ export class Roster {
       const running = await this.#runProcess(agent);
       if (running === undefined) {
         await this.#services.server.dismiss(name);
-        return { cause, isCrash: true };
+        return { cause, isCrash: !this.#departures.has(name) };
       }
       Object.assign(agent, running);
       if (this.#isEnding() || this.#departures.has(name)) {

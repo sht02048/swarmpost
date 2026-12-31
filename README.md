@@ -53,7 +53,7 @@ swarmpost start --spec spec.md --repo https://github.com/acme/app.git --base mai
 
 The lead can give an agent two more tools:
 
-- `local-ports` lets it run dev and test servers on 20 ports of its own between 41000 and 48999. swarmpost stops what listens on them when the agent leaves. The sandbox then also lets the agent connect to every other server on your computer's localhost. On Linux, each sandboxed command has a localhost of its own, so other commands cannot reach the server.
+- `local-ports` lets it run dev and test servers on 20 ports of its own between 41000 and 48999. swarmpost stops the servers that the agent started there when it leaves. The sandbox then also lets the agent connect to every other server on your computer's localhost. On Linux, each sandboxed command has a localhost of its own, so other commands cannot reach the server.
 - `browser` runs the command in `browserCommand` with the arguments that the agent gives, one agent at a time. The command runs with your rights, outside the sandbox, so set only one that you trust an agent with. Without `browserCommand`, no agent can have this tool.
 
 ## Configuration

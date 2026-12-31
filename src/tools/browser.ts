@@ -69,6 +69,9 @@ export async function runBrowser(run: BrowserRun): Promise<BrowserOutput> {
   } finally {
     limit.removeEventListener("abort", cancel);
   }
+  if (signal.aborted) {
+    throw new BoardError("The browser command was ended, because its agent ended.");
+  }
   if (limit.aborted) {
     throw new BoardError("The browser command took longer than 5 minutes, so it was ended.");
   }

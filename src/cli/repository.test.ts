@@ -144,7 +144,7 @@ describe.concurrent("the end of a team with a repository", () => {
     await using operator = new Operator();
     operator.writeConfig("stopGraceSeconds = 0.2");
     const original = await createOriginal(operator);
-    const team = ["hello", "--spec", operator.writeSpec("1. Print hello."), "--hours", "0.001"];
+    const team = ["hello", "--spec", operator.writeSpec("1. Print hello."), "--hours", "0.003"];
 
     await operator.run("start", ...team, "--repo", original.path, "--base", "main");
     await operator.waitForState("hello", "stopped");

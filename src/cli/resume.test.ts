@@ -1,5 +1,6 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vitest";
 
 import { readBoardAddress } from "../../test/board-client.ts";
@@ -83,6 +84,49 @@ describe.concurrent("resume", () => {
     const commit = await clone.commit({ "hello.txt": "hello\n" });
     await clone.read("push", "--quiet", "origin", "swarm/hello");
     expect(await hubOf(operator).read("rev-parse", "swarm/hello")).toBe(commit);
+  });
+
+  it("brings back a team after SIGTERM, also one from before the restart columns", async () => {
+    await using operator = new Operator();
+    await start(operator);
+    await operator.killSupervisor("hello", "SIGTERM");
+    using database = new DatabaseSync(join(operator.teamsDir, "hello/state/team.db"));
+    for (const column of ["first_input", "conversation_started", "first_port"]) {
+      database.exec(`ALTER TABLE agents DROP COLUMN ${column}`);
+    }
+    expect((await operator.status("hello")).team).toMatchObject({ endedAt: null });
+
+    expect((await operator.run("resume", "hello")).status).toBe(0);
+
+    expect(await restarted(operator, "lead")).toContain("You were restarted.");
+  });
+
+  it("can be stopped while it is still checking claude", async () => {
+    await using operator = new Operator();
+    await start(operator);
+    await operator.killSupervisor("hello");
+    const checking = join(operator.root, "checking");
+    operator.installCommand("slow", `touch '${checking}'; sleep 5; exec claude "$@"`);
+    operator.writeConfig('claudeCommand = "slow"');
+
+    const resumed = operator.run("resume", "hello");
+    await waitFor("the check", async () => existsSync(checking) || undefined);
+    const stopped = await operator.run("stop", "hello", "--now");
+    await resumed;
+
+    expect(stopped).toMatchObject({ status: 0, stdout: "Team hello is stopped.\n" });
+    expect(operator.startsOf("lead")).toHaveLength(1);
+  });
+
+  it("is refused when the supervisor died while it ended the team", async () => {
+    await using operator = new Operator();
+    await start(operator);
+    await operator.killSupervisor("hello");
+    using database = new DatabaseSync(join(operator.teamsDir, "hello/state/team.db"));
+    database.exec("UPDATE agents SET state = 'gone'");
+
+    expect((await operator.run("resume", "hello")).stderr).toContain("was already ending");
+    expect((await operator.run("stop", "hello")).status).toBe(0);
   });
 
   it("leaves the team as it is when claude cannot run", async () => {

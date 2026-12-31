@@ -297,9 +297,9 @@ export class Operator implements AsyncDisposable {
           );
   }
 
-  async killSupervisor(team: string): Promise<void> {
+  async killSupervisor(team: string, signal: NodeJS.Signals = "SIGKILL"): Promise<void> {
     const call = await waitFor("caffeinate", async () => this.caffeinateCalls().at(-1));
-    process.kill(Number(call.slice(3)), "SIGKILL");
+    process.kill(Number(call.slice(3)), signal);
     await this.waitForStatus(
       team,
       "without a supervisor",

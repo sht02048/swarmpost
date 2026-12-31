@@ -96,7 +96,9 @@ An agent that died before its first output has no conversation to resume. It sta
 
 `swarmpost resume` starts a supervisor for a team that has none. It checks that `claude` runs, ends the processes that the old supervisor left, opens the board at a new address, and restarts every agent that is not `gone` in the same way. If the check fails, the team stays as it was.
 
-`src/tools/definitions.ts` has every tool that lead can grant: its description, where it runs, the settings that it changes, and whether only one agent at a time can use it. `AgentLauncher` gives an agent with `local-ports` a range of ports. A lock file in `.ports`, next to the team folders, keeps the teams of one computer apart.
+`src/tools/definitions.ts` has every tool that lead can grant: its description, where it runs, the settings that it changes, and whether only one agent at a time can use it. `AgentLauncher` gives an agent with `local-ports` a range of ports. A lock file in `~/.local/state/swarmpost/ports` keeps the teams of one user apart. Only a listener whose working folder is inside the agent's folder is taken for a server of that agent.
+
+`SIGTERM` and `SIGINT` do not end the team: the supervisor just dies, as in a computer restart, and `resume` can bring the team back.
 
 With a repository, a commit takes this way:
 
@@ -114,7 +116,7 @@ A team ends this way:
 ```text
 finish (lead, /mcp)      → "Finished: …" in #general, up to 10 seconds for the last turns → finished
 stop (SIGUSR2), --hours  → "Stopping: …" in #general, up to stopGraceSeconds              → stopped
-stop --now (SIGTERM)     → no notice                                                      → stopped
+stop --now (SIGQUIT)     → no notice                                                      → stopped
 lead ends on its own, or the supervisor cannot go on                                      → failed
 └── Supervisor: end every process → copy the hub to GitHub, delete the clones → write the report → set the final state
 ```
@@ -141,7 +143,7 @@ A team folder has these parts:
 
 The lock is an SQLite file with an open exclusive transaction. The operating system frees it when the supervisor dies, so `status` does not take another process with the same pid for the supervisor.
 
-The supervisor looks at the process tree of each agent every 2 seconds. When an agent crashes, it can miss a tool process that started after the last look, unless that is in the agent's own process group or listens on one of its ports.
+The supervisor looks at the process tree of each agent every 2 seconds. When an agent crashes, it can miss a tool process that started after the last look, unless that is in the agent's own process group or listens on one of its ports from a folder of the agent.
 
 ## The fake `claude`
 

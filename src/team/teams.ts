@@ -26,10 +26,11 @@ import {
   reserveDraftFolder,
   type TeamFolder,
 } from "./folder.ts";
+import { LEAD } from "./lead.ts";
 import { hasErrorCode, OperatorError } from "./operator-error.ts";
 import { readReport } from "./report.ts";
 import { CLOSE_REPOSITORY_MS } from "./team-repository.ts";
-import { launchSupervisor, WRAP_UP_SIGNAL } from "./supervisor-launch.ts";
+import { launchSupervisor, STOP_NOW_SIGNAL, WRAP_UP_SIGNAL } from "./supervisor-launch.ts";
 import { isSupervisorLockHeld } from "./supervisor-lock.ts";
 
 const STOP_TIMEOUT_MS = 15_000;
@@ -133,6 +134,11 @@ export async function resumeTeam(teamsDir: string, name: string): Promise<TeamSt
   if (readReport(team) !== undefined) {
     throw new OperatorError(
       `Team ${name} already has its report, so there is nothing left to do. End it with: swarmpost stop ${name}`,
+    );
+  }
+  if (snapshot.agents.some((agent) => agent.name === LEAD && agent.state === "gone")) {
+    throw new OperatorError(
+      `Team ${name} was already ending when its supervisor died. End it with: swarmpost stop ${name}`,
     );
   }
   await launchSupervisor(team, "resume");
@@ -291,7 +297,10 @@ export async function stopTeam(
     throw new OperatorError(`Team ${name} has already ended (${snapshot.team.state}).`);
   }
   if (supervisor === "running") {
-    signalSupervisor(snapshot.team.supervisorPid, wrapUp === null ? "SIGTERM" : WRAP_UP_SIGNAL);
+    signalSupervisor(
+      snapshot.team.supervisorPid,
+      wrapUp === null ? STOP_NOW_SIGNAL : WRAP_UP_SIGNAL,
+    );
     wrapUp?.onStart();
   } else {
     await launchSupervisor(team, "end-orphans");

@@ -15,9 +15,13 @@ const MAX_TASK_LENGTH = 110;
 const NAME = /[a-z0-9-]+/gi;
 const KEY_BLOCK = /-----BEGIN [A-Z0-9 ]*PRIVATE KEY[\s\S]*?(?:-----END [A-Z0-9 ]*-----|$)/g;
 const LOGIN_IN_ADDRESS = /(\w:\/\/)[^\s/@]+@/g;
-const BEARER = /\bBearer\s+\S+/gi;
-const NAMED_SECRET =
-  /((?:token|secret|password|passwd|api[_-]?key|authorization)["']?\s*[=:]\s*)(?:"[^"]*"|'[^']*'|\S+)/gi;
+const AUTHORIZATION = /(\bauthorization["']?\s*[=:]\s*).+/gi;
+const BEARER = /\b(Bearer|Basic)\s+\S+/gi;
+const SECRET_NAME =
+  "[\\w-]*(?:token|secret|passw(?:or)?d|passphrase|credential|(?:api|access|private)[_-]?key)[\\w-]*";
+const SECRET_VALUE = `(?:"[^"]*"|'[^']*'|\\S+)`;
+const NAMED_SECRET = new RegExp(`(${SECRET_NAME}["']?\\s*[=:]\\s*)${SECRET_VALUE}`, "gi");
+const SECRET_OPTION = new RegExp(`(--${SECRET_NAME}\\s+)${SECRET_VALUE}`, "gi");
 
 export interface Death {
   name: string;
@@ -38,15 +42,17 @@ function knownCredentials(): string[] {
   );
 }
 
-export function hideSecrets(text: string, credentials: string[]): string {
+function hideSecrets(text: string, credentials: string[]): string {
   const withoutCredentials = credentials.reduce(
     (hidden, value) => hidden.replaceAll(value, "[secret]"),
     text,
   );
   return hideKnownSecrets(withoutCredentials.replaceAll(KEY_BLOCK, "[secret]"))
     .replaceAll(LOGIN_IN_ADDRESS, "$1")
-    .replaceAll(BEARER, "Bearer [secret]")
-    .replaceAll(NAMED_SECRET, "$1[secret]");
+    .replaceAll(AUTHORIZATION, "$1[secret]")
+    .replaceAll(BEARER, "$1 [secret]")
+    .replaceAll(NAMED_SECRET, "$1[secret]")
+    .replaceAll(SECRET_OPTION, "$1[secret]");
 }
 
 async function readEnd(path: string, start: number): Promise<string> {

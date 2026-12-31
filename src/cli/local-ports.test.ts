@@ -1,3 +1,4 @@
+import { spawn } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { connect } from "node:net";
 import { join } from "node:path";
@@ -34,7 +35,7 @@ const canConnect = (port: number): Promise<boolean> =>
     socket.on("connect", () => socket.destroy());
   });
 
-describe.concurrent("local-ports", () => {
+describe("local-ports", () => {
   it("opens local ports only for the agents that have it, each with its own range", async () => {
     await using operator = new Operator();
     await using other = new Operator();
@@ -79,6 +80,24 @@ describe.concurrent("local-ports", () => {
     expect(isAlive(second)).toBe(true);
     await operator.run("stop", "hello", "--now");
     expect(isAlive(second)).toBe(false);
+  });
+
+  it("leaves alone a program of the operator that listens on a port of the range", async () => {
+    await using operator = new Operator();
+    await using lead = await openLead(operator);
+    await lead.call("spawn", { name: "server-1", soul: SOUL, tools: ["local-ports"] });
+    const port = Number((await portsOf(operator, "server-1")).first) + 5;
+    const program = spawn(
+      process.execPath,
+      ["-e", `require("node:net").createServer().listen(${port}, "127.0.0.1")`],
+      { cwd: operator.root, stdio: "ignore" },
+    );
+    await waitFor("the program", async () => ((await canConnect(port)) ? true : undefined));
+
+    await lead.call("retire", { name: "server-1", reason: "not needed" });
+
+    expect(await canConnect(port)).toBe(true);
+    program.kill();
   });
 
   it("ends the server that a crashed agent started just before, and keeps the range", async () => {

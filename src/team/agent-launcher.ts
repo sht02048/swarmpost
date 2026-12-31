@@ -9,7 +9,7 @@ import type { AgentActions } from "../tools/team-tools.ts";
 import { createAgentFolder, writeAgentAccess } from "./agent-files.ts";
 import type { Config } from "./config.ts";
 import type { TeamDatabase } from "./database.ts";
-import type { AgentFolder, TeamFolder } from "./folder.ts";
+import { type AgentFolder, agentFolder, type TeamFolder } from "./folder.ts";
 import type { TeamRepository } from "./team-repository.ts";
 import { MINUTE_MS, SECOND_MS } from "./timer.ts";
 
@@ -40,7 +40,7 @@ export class AgentLauncher implements Disposable {
 
   constructor(services: LauncherServices) {
     this.#services = services;
-    this.#ranges = new PortRanges(services.team.portLocks);
+    this.#ranges = new PortRanges();
   }
 
   [Symbol.dispose](): void {
@@ -87,7 +87,7 @@ export class AgentLauncher implements Disposable {
   async endServersOf(name: string): Promise<void> {
     const ports = this.#ports.get(name);
     if (ports !== undefined) {
-      await endServersOn(ports);
+      await endServersOn(ports, agentFolder(this.#services.team, name).root);
     }
   }
 

@@ -1,5 +1,4 @@
 import { rm } from "node:fs/promises";
-import { dirname } from "node:path";
 
 import type { Board } from "../board/board.ts";
 import type { AgentRecord, TeamDatabase } from "./database.ts";
@@ -25,7 +24,7 @@ export async function sortForResume(
     }
     if (neverJoined(agent)) {
       database.removeAgent(agent.name);
-      await rm(dirname(agentFolder(team, agent.name).work), { recursive: true, force: true });
+      await rm(agentFolder(team, agent.name).root, { recursive: true, force: true });
     } else if (board.isAgent(agent.name)) {
       plan.resumed.push(agent);
     } else {

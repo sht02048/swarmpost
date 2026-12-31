@@ -74,6 +74,10 @@ export function secretsDirectory(): string {
   return join(configDirectory(), "secrets");
 }
 
+export function portLocksDirectory(): string {
+  return join(baseDirectory("XDG_STATE_HOME", ".local/state"), "ports");
+}
+
 function readConfigFile(path: string): string {
   try {
     return readFileSync(path, "utf8");

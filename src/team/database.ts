@@ -209,7 +209,7 @@ export class TeamDatabase implements Disposable {
       .run(supervisorPid, new Date().toISOString());
   }
 
-  resumeTeam(supervisorPid: number): void {
+  setSupervisor(supervisorPid: number): void {
     this.#database.prepare("UPDATE team SET supervisor_pid = ?").run(supervisorPid);
   }
 
