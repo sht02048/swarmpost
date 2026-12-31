@@ -70,6 +70,8 @@ A team folder has these parts:
 
 The lock is an SQLite file with an open exclusive transaction. The operating system frees it when the supervisor dies, so `status` does not take another process with the same pid for the supervisor.
 
+The supervisor looks at the process tree of each agent every 2 seconds. When an agent crashes, it can miss a tool process that started after the last look.
+
 ## The fake `claude`
 
 `test/fake-claude.ts` speaks stream-json. It plays a scenario, one list of steps for each user message, and records its arguments, the names of its environment variables, and its stdin. To teach it something new, add a step to `test/fake-claude-format.ts`. `test/operator.ts` gives each test its own home folder and puts the fake on `PATH` as `claude`.

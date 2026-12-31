@@ -1,5 +1,6 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import { describe, expect, it } from "vitest";
 
 import { isAlive, Operator, waitFor } from "../../test/operator.ts";
@@ -67,6 +68,22 @@ describe.concurrent("stop --now", () => {
     await operator.run("stop", "hello", "--now");
 
     expect(isAlive(tool)).toBe(false);
+  });
+
+  it.each([
+    ["the time zone changes", '[ -n "$TZ" ] || export TZ=Asia/Seoul; exec /bin/ps "$@"'],
+    ["ps stops working", "exit 1"],
+  ])("ends the lead after %s", async (_, script) => {
+    await using operator = new Operator({ ignoreSigterm: true, turns: [LONG_TURN] });
+    const lead = await startTeam(operator);
+    await delay(500);
+    operator.installCommand("ps", script);
+
+    const { status } = await operator.run("stop", "hello", "--now");
+
+    expect(status).toBe(0);
+    expect(isAlive(lead)).toBe(false);
+    expect((await operator.status("hello")).team.state).toBe("stopped");
   });
 
   it("refuses a team that was not started or has ended", async () => {

@@ -74,7 +74,7 @@ export class Operator implements AsyncDisposable {
       this.claude,
       `FAKE_CLAUDE_SCENARIO='${this.#scenario}' FAKE_CLAUDE_RECORD='${this.#record}' exec '${process.execPath}' '${FAKE_CLAUDE}' "$@"`,
     );
-    writeCommand(join(this.root, "bin/caffeinate"), `echo "$@" >> '${this.#caffeinateLog}'`);
+    this.installCommand("caffeinate", `echo "$@" >> '${this.#caffeinateLog}'`);
     this.playScenario(scenario);
   }
 
@@ -88,6 +88,10 @@ export class Operator implements AsyncDisposable {
       }
     }
     rmSync(this.root, { recursive: true, force: true });
+  }
+
+  installCommand(name: string, script: string): void {
+    writeCommand(join(this.root, "bin", name), script);
   }
 
   playScenario(scenario: ScenarioInput): void {

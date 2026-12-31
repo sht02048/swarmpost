@@ -95,12 +95,17 @@ export class Supervisor {
       },
       (activity) => this.#recordActivity(LEAD, activity),
     );
-    this.#database.addAgent({
-      name: LEAD,
-      sessionId,
-      soulFirstLine: soul.split("\n", 1).join(),
-      tools: [],
-    });
+    try {
+      this.#database.addAgent({
+        name: LEAD,
+        sessionId,
+        soulFirstLine: soul.split("\n", 1).join(),
+        tools: [],
+      });
+    } catch (error) {
+      await lead.end();
+      throw error;
+    }
     return lead;
   }
 

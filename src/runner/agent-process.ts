@@ -10,7 +10,7 @@ import type { AgentActivity } from "../team/database.ts";
 import type { AgentFolder } from "../team/folder.ts";
 import { describeError } from "../team/operator-error.ts";
 import { ActivityTracker } from "./events.ts";
-import { ProcessTree } from "./process-tree.ts";
+import { ProcessTree, signalGroup, TERMINATION_GRACE_MS } from "./process-tree.ts";
 
 const TREE_REFRESH_MS = 2_000;
 const OUTPUT_DRAIN_MS = 1_000;
@@ -86,11 +86,32 @@ export class AgentProcess {
   }
 
   async end(): Promise<void> {
-    await this.#tree?.end();
+    try {
+      await this.#tree?.end();
+    } catch (error) {
+      console.error(`Could not end the agent's processes: ${describeError(error)}`);
+    }
+    await this.#endOwnGroup();
+  }
+
+  #isRunning(): boolean {
+    return this.#child.exitCode === null && this.#child.signalCode === null;
+  }
+
+  async #endOwnGroup(): Promise<void> {
+    const { pid } = this.#child;
+    if (pid === undefined || !this.#isRunning()) {
+      return;
+    }
+    signalGroup(pid, "SIGTERM");
+    await Promise.race([this.exited, delay(TERMINATION_GRACE_MS, undefined, { ref: false })]);
+    if (this.#isRunning()) {
+      signalGroup(pid, "SIGKILL");
+    }
   }
 
   async #followTree(): Promise<void> {
-    while (this.#child.exitCode === null && this.#child.signalCode === null) {
+    while (this.#isRunning()) {
       try {
         await this.#tree?.refresh();
       } catch (error) {
