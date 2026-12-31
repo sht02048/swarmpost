@@ -6,6 +6,7 @@ import {
   type TeamState,
 } from "../contract/index.ts";
 import { loadConfig } from "../team/config.ts";
+import type { NewTeam } from "../team/folder.ts";
 import {
   cleanTeam,
   createTeam,
@@ -45,10 +46,19 @@ function printTeam(json: boolean, name: string, state: TeamState, text: string):
   print(json, output, text);
 }
 
+async function createNewTeam(teamsDir: string, team: NewTeam): Promise<void> {
+  if (team.repository !== null && process.platform !== "darwin") {
+    console.error(
+      "Agents can reach the team's repository only on macOS, so they cannot push here.",
+    );
+  }
+  await createTeam(teamsDir, team);
+}
+
 async function runNew(args: string[]): Promise<void> {
   const config = loadConfig();
   const { json, team } = parseNew(args, config);
-  await createTeam(config.teamsDir, team);
+  await createNewTeam(config.teamsDir, team);
   printTeam(json, team.name, "starting", `Created team ${team.name}.`);
 }
 
@@ -56,7 +66,7 @@ async function runStart(args: string[]): Promise<void> {
   const config = loadConfig();
   const { json, name, newTeam } = parseStart(args, config);
   if (newTeam !== undefined) {
-    await createTeam(config.teamsDir, newTeam);
+    await createNewTeam(config.teamsDir, newTeam);
   }
   const state = await startTeam(config.teamsDir, name);
   printTeam(json, name, state, `Started team ${name}. See it with: swarmpost status ${name}`);

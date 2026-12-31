@@ -70,7 +70,9 @@ export class GitHub implements AsyncDisposable {
         cwd: hub,
         signal: job,
       }).catch((error: unknown) => {
-        throw new BoardError(`Could not open the pull request: ${describeError(error)}`);
+        const reason = `Could not open the pull request: ${describeError(error)}`;
+        console.error(`${new Date().toISOString()} ${branch} "${title}": ${reason}`);
+        throw new BoardError(reason);
       });
       const url = linkSchema.safeParse(output.split("\n").at(-1)?.trim());
       if (!url.success) {

@@ -194,13 +194,12 @@ describe.concurrent("--repo and --base", () => {
     const create = (team: string, base: string) =>
       operator.run("new", team, "--spec", spec, "--repo", original.path, "--base", base);
 
-    expect(await create("hello", "nowhere")).toMatchObject({
-      status: 1,
-      stderr: `${original.path} has no branch named nowhere.\n`,
-    });
+    const missing = await create("hello", "nowhere");
+    expect(missing.status).toBe(1);
+    expect(missing.stderr).toContain(`${original.path} has no branch named nowhere.\n`);
     expect((await create("taken", "main")).stderr).toContain("already has a branch named");
     expect(readdirSync(operator.teamsDir)).toEqual([]);
     expect((await create("hello", "main")).status).toBe(0);
-    expect((await create("hello", "main")).stderr).toBe("Team hello already exists.\n");
+    expect((await create("hello", "main")).stderr).toContain("Team hello already exists.\n");
   });
 });

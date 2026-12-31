@@ -17,9 +17,13 @@ describe("the hub", () => {
 
   beforeAll(async () => {
     operator = new Operator();
-    writeFileSync(join(operator.home, ".gitconfig"), "[core]\n\thooksPath = /nowhere\n");
     const files = { "README.md": TITLE, "fixture.pem": `${PRIVATE_KEY}\n` };
-    await startOn(operator, await createOriginal(operator, files));
+    const original = await createOriginal(operator, files);
+    writeFileSync(
+      join(operator.home, ".gitconfig"),
+      "[core]\n\thooksPath = /nowhere\n[clone]\n\tdefaultRemoteName = other\n[commit]\n\tgpgSign = true\n[gpg]\n\tprogram = false\n",
+    );
+    await startOn(operator, original);
     clone = cloneOf(operator, "lead");
     hub = hubOf(operator);
   });
@@ -94,6 +98,8 @@ describe("the hub", () => {
     ["a GitHub token", `github_pat_${"a1".repeat(20)}`],
     ["an Anthropic key", `sk-ant-${"a1-".repeat(12)}`],
     ["an AWS access key", `AKIA${"A1".repeat(8)}`],
+    ["a GitHub token", `"a\\nghp_${"a1".repeat(18)}"`],
+    ["an AWS access key", `"a\\nAKIA${"A1".repeat(8)}"`],
   ])("refuses %s without repeating it, even when a later commit removes it", async (kind, text) => {
     await clone.commit({ "config.txt": `first\nkey = ${text}\n` });
     await clone.commit({ "config.txt": "first\n" });

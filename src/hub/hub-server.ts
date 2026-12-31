@@ -45,6 +45,7 @@ export class HubServer implements AsyncDisposable {
       "branch.autoSetupMerge=false",
       "push.default=current",
       "credential.helper=",
+      "commit.gpgSign=false",
     ];
     await rm(directory, { recursive: true, force: true });
     await runGit([
@@ -56,6 +57,8 @@ export class HubServer implements AsyncDisposable {
       "--quiet",
       "--template=",
       ...settings.flatMap((setting) => ["--config", setting]),
+      "--origin",
+      "origin",
       "--branch",
       branch,
       address,
