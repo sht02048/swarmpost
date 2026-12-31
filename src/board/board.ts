@@ -27,6 +27,7 @@ export interface NewPost {
   body: string;
   replyTo?: number | undefined;
   attachments?: string[] | undefined;
+  alreadyKnownTo?: string[] | undefined;
 }
 
 export interface PlacedPost {
@@ -222,7 +223,10 @@ export class Board implements Disposable {
           new Date().toISOString(),
         ),
     );
-    const recipients = without([...others, ...receivers], HUMAN);
+    const uninvolved = [HUMAN, ...(draft.alreadyKnownTo ?? [])];
+    const recipients = [...new Set([...others, ...receivers])].filter(
+      (name) => !uninvolved.includes(name),
+    );
     const addRecipient = this.#database.prepare(
       "INSERT INTO post_recipients (agent, seq) VALUES (?, ?)",
     );

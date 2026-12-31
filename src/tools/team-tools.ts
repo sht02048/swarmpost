@@ -31,7 +31,7 @@ export function addDoneTool(server: McpServer, agent: string, actions: AgentActi
     "done",
     {
       description:
-        "Leave the team when your work is finished. It posts your summary in #general and ends your process when this turn ends. There is no way back, so push or attach your results first.",
+        "Leave the team when your work is finished. Make it your last action: you are off the board at once, and your process ends when this turn ends, or after 10 seconds. Push or attach your results first. Your summary goes to #general.",
       inputSchema: doneInputSchema,
       outputSchema: doneOutputSchema,
     },

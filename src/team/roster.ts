@@ -45,6 +45,11 @@ export interface RunningAgent {
   closed: Promise<void>;
 }
 
+interface Departure {
+  why: string;
+  knownTo: string[];
+}
+
 export interface RosterServices {
   team: TeamFolder;
   limits: TeamLimits;
@@ -60,7 +65,7 @@ export interface RosterServices {
 export class Roster {
   readonly #services: RosterServices;
   readonly #agents = new Map<string, RunningAgent>();
-  readonly #departures = new Map<string, string>();
+  readonly #departures = new Map<string, Departure>();
   readonly #spawning = new Set<Promise<SpawnOutput>>();
   #ending = false;
 
@@ -88,20 +93,14 @@ export class Roster {
   async #spawn({ name, soul, tools }: SpawnInput): Promise<SpawnOutput> {
     this.#checkPlace(name);
     const { team, board } = this.#services;
-    const peers = () => [...this.#agents.values()].map(({ plan }) => plan);
     const agent = await this.#launch({
       name,
       soul,
       tools,
       createFirstInput: (folder) =>
-        createCatchUp(
-          team,
-          folder,
-          peers().filter((peer) => peer.name !== name),
-          board.recentPosts(name, CATCH_UP_POSTS),
-        ),
+        createCatchUp(team, folder, this.#peersOf(name), board.recentPosts(name, CATCH_UP_POSTS)),
     });
-    this.#announce(`joined: ${name} — ${describeSoul(soul)}`);
+    this.#announce(`joined: ${name} — ${describeSoul(soul)}`, [LEAD]);
     board.addAgent(name);
     this.#giveFirstInput(agent);
     const advice = adviseOnLength(soul);
@@ -126,7 +125,7 @@ export class Roster {
     if (agent === undefined) {
       throw new BoardError(`There is no running agent named ${name}.`);
     }
-    this.#depart(name, `retired: ${reason}`);
+    this.#depart(name, { why: `retired: ${reason}`, knownTo: [LEAD] });
     await this.#end(agent);
   }
 
@@ -138,18 +137,26 @@ export class Roster {
     if (agent === undefined || this.#departures.has(name)) {
       return;
     }
-    this.#depart(name, `done: ${summary}`);
+    this.#depart(name, { why: `done: ${summary}`, knownTo: [] });
     agent.process
       .finishTurn(LAST_TURN_MS)
       .then(() => this.#end(agent))
       .catch(this.#services.onError);
   }
 
-  #depart(name: string, reason: string): void {
-    if (!this.#departures.has(name)) {
-      this.#departures.set(name, toOneLine(reason));
+  #depart(name: string, departure: Departure): void {
+    if (this.#departures.has(name)) {
+      return;
     }
+    this.#departures.set(name, departure);
     this.#services.delivery.detach(name);
+    this.#services.board.removeAgent(name);
+  }
+
+  #peersOf(name: string): AgentPlan[] {
+    return [...this.#agents.values()]
+      .map(({ plan }) => plan)
+      .filter((peer) => peer.name !== name && !this.#departures.has(peer.name));
   }
 
   #actionsOf(name: string): AgentActions {
@@ -190,8 +197,8 @@ export class Roster {
     }
   }
 
-  #announce(body: string): void {
-    this.#services.board.post({ author: SUPERVISOR, room: GENERAL, body });
+  #announce(body: string, alreadyKnownTo: string[]): void {
+    this.#services.board.post({ author: SUPERVISOR, room: GENERAL, body, alreadyKnownTo });
   }
 
   #giveFirstInput({ plan, folder, process }: RunningAgent): void {
@@ -254,7 +261,7 @@ export class Roster {
   }
 
   async #closeAfterExit(name: string, process: AgentProcess): Promise<void> {
-    const { database, board, server, delivery, stop } = this.#services;
+    const { database, server, delivery, stop } = this.#services;
     const cause = await process.exited;
     const stopped = this.#ending || stop.aborted;
     delivery.detach(name);
@@ -267,10 +274,8 @@ export class Roster {
       return;
     }
     database.updateTeamState();
-    if (departure !== undefined) {
-      board.removeAgent(name);
-    }
-    this.#announce(`left: ${name} (${departure ?? `dead: ${cause}`})`);
+    const { why, knownTo } = departure ?? { why: `dead: ${cause}`, knownTo: [] };
+    this.#announce(`left: ${name} (${toOneLine(why)})`, knownTo);
   }
 
   async #end({ process, closed }: RunningAgent): Promise<void> {

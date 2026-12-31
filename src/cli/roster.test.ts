@@ -100,6 +100,33 @@ describe.concurrent("done", () => {
     expect(operator.starts().map(({ pid }) => isAlive(pid))).toEqual([true, false]);
   });
 
+  it("takes the agent off the board at once, and retire does not wait for its last turn", async () => {
+    await using operator = new Operator({
+      peers: {
+        "tester-1": {
+          turns: [[], [{ do: "board", tool: "done", input: { summary: "tested" } }, ...LONG_TURN]],
+        },
+      },
+    });
+    await using lead = await openLead(operator);
+    await lead.call("spawn", { name: "tester-1", soul: SOUL });
+    await lead.call("send", { to: ["tester-1"], body: "test it" });
+    await waitFor("done", async () => operator.records().find(({ kind }) => kind === "board"));
+
+    const post = await lead.call("send", { to: ["tester-1"], body: "one more" });
+    const said = await operator.run("say", "hello", "one more", "--to", "tester-1");
+    const { agents } = await operator.status("hello");
+    await lead.call("retire", { name: "tester-1", reason: "too slow" });
+
+    expect(post).toMatchObject({ isError: true, text: "There is no agent named tester-1." });
+    expect(said).toMatchObject({ status: 1, stderr: "There is no agent named tester-1.\n" });
+    expect(agents[1]?.state).toBe("working");
+    expect((await operator.status("hello")).agents[1]?.state).toBe("gone");
+    expect(await contentsFor(operator, "lead", 1)).toEqual([
+      notice(3, "left: tester-1 (done: tested)"),
+    ]);
+  });
+
   it("is refused for lead, which stays until the team ends", async () => {
     await using operator = new Operator();
     await using lead = await openLead(operator);

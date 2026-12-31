@@ -117,7 +117,7 @@ export const statusOutputSchema = z.object({
     spec: z.string().describe("Path of the team's read-only copy of the spec"),
     claudeVersion: z.string().nullable(),
     limits: teamLimitsSchema,
-    runningAgents: z.int().nonnegative(),
+    runningAgents: z.int().nonnegative().describe("Agents working or idle, with the lead"),
     totalAgents: z.int().nonnegative(),
     repo: z.string().optional(),
     baseBranch: z.string().optional(),

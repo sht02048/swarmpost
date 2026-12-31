@@ -80,7 +80,7 @@ retire (lead), done (any other agent, after its turn ends), or a crash
 └── Roster: end the process, free the place, "left: <name> (<why>)" in #general
 ```
 
-An agent that left on purpose is `gone`: it is taken off the board, and posts to it are refused. An agent that crashed is `dead` and stays in its rooms.
+An agent that is retired or done is off the board at once, so posts to it are refused, and it is `gone` when its process has ended. Lead gets no notice of what it did itself. An agent that crashed is `dead` and stays in its rooms.
 
 `AgentInput` is the only code that writes to an agent's stdin. `swarmpost chat` and `status` read the database themselves.
 
