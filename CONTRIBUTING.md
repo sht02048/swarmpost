@@ -11,6 +11,8 @@ swarmpost is one npm package, ESM only.
 | `src/<module>`          | The code, one folder per module, with its tests next to it. `AGENTS.md` lists them |
 | `src/contract`          | The public contract, which other programs import as `swarmpost/contract`           |
 | `src/cli`               | The `swarmpost` command                                                            |
+| `prompts`               | The common rules and the lead's soul, which go into the system prompts             |
+| `test`                  | The fake `claude` and the harness that runs `swarmpost` as an operator would       |
 | `scripts`               | Checks that run in the pre-commit hook and CI                                      |
 | `docs/adr`              | Architecture decision records                                                      |
 | `.agents/skills`        | Skills for coding agents, copied from `mattpocock/skills`                          |
@@ -46,6 +48,31 @@ node src/cli/main.ts --help
 | `pnpm format:check`    | Checks formatting                                                   |
 | `pnpm check:file-size` | Fails when a code file is over 5,000 tokens (bytes / 4, rounded up) |
 | `pnpm build`           | Compiles `src` without the tests into `dist`                        |
+
+## How a team runs
+
+```text
+swarmpost start
+├── supervisor-main (detached; holds state/supervisor.lock while it lives)
+│   └── claude -p (one process group per agent)
+└── caffeinate -w <supervisor pid>
+```
+
+A team folder has these parts:
+
+| Path                   | Content                                                                           |
+| ---------------------- | --------------------------------------------------------------------------------- |
+| `team.json`, `spec.md` | What `new` was given. They do not change                                          |
+| `shared`               | `PLAN.md`, which the lead writes, and `attachments`, which every agent can write  |
+| `agents/<name>`        | The agent's work folder and temp folder                                           |
+| `logs`                 | The supervisor's log, and each agent's exact input and stderr                     |
+| `state`                | The team database, the lock, and the generated agent files. Agents cannot read it |
+
+The lock is an SQLite file with an open exclusive transaction. The operating system frees it when the supervisor dies, so `status` does not take another process with the same pid for the supervisor.
+
+## The fake `claude`
+
+`test/fake-claude.ts` speaks stream-json. It plays a scenario, one list of steps for each user message, and records its arguments, the names of its environment variables, and its stdin. To teach it something new, add a step to `test/fake-claude-format.ts`. `test/operator.ts` gives each test its own home folder and puts the fake on `PATH` as `claude`.
 
 ## Skills
 
