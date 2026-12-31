@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import type { AgentActivity } from "../team/database.ts";
+import { type Usage, UsageCounter } from "./usage.ts";
 
 const textOrBlocks = z.union([
   z.string().transform(() => []),
@@ -37,6 +38,7 @@ const initSchema = z.object({ type: z.literal("system"), subtype: z.literal("ini
 const eventSchema = z.union([messageSchema, resultSchema, initSchema]);
 const anyEventSchema = z.object({ type: z.string() });
 const FOLLOWED_TYPES = new Set(["assistant", "user", "result"]);
+const RECEIPT_TYPE = "control_response";
 
 type AgentEvent = z.infer<typeof eventSchema>;
 type ModelUsage = z.infer<typeof modelUsageSchema>;
@@ -55,24 +57,37 @@ const total = (usages: ModelUsage[], key: keyof ModelUsage): number =>
 export class ActivityTracker {
   readonly #unreadableTypes = new Set<string>();
   readonly #runningTools = new Map<string, string>();
-  #activity: Omit<AgentActivity, "currentTool" | "lastActivityAt"> = {
-    state: "working",
-    costUsd: 0,
-    tokens: { input: 0, output: 0, cacheRead: 0, cacheCreation: 0 },
-  };
+  readonly #usage: UsageCounter;
+  #state: "working" | "idle" = "working";
+  #quietSince = Date.now();
+
+  constructor(earlier: Usage) {
+    this.#usage = new UsageCounter(earlier);
+  }
 
   get isWorking(): boolean {
-    return this.#activity.state === "working";
+    return this.#state === "working";
+  }
+
+  get quietSince(): number {
+    return this.#quietSince;
   }
 
   receiveInput(): AgentActivity {
-    this.#activity.state = "working";
+    if (!this.isWorking) {
+      this.#quietSince = Date.now();
+    }
+    this.#state = "working";
     return this.#current();
   }
 
   readLine(line: string): AgentActivity | undefined {
     const json = parseJson(line);
     const { data: envelope } = anyEventSchema.safeParse(json);
+    if (envelope?.type === RECEIPT_TYPE) {
+      return undefined;
+    }
+    this.#quietSince = Date.now();
     if (envelope === undefined) {
       return undefined;
     }
@@ -88,7 +103,8 @@ export class ActivityTracker {
 
   #current(): AgentActivity {
     return {
-      ...this.#activity,
+      ...this.#usage.sum,
+      state: this.#state,
       currentTool: [...this.#runningTools.values()].at(-1) ?? null,
       lastActivityAt: new Date().toISOString(),
     };
@@ -97,7 +113,7 @@ export class ActivityTracker {
   #apply(event: AgentEvent): void {
     switch (event.type) {
       case "system":
-        this.#activity.state = "working";
+        this.#state = "working";
         return;
       case "result":
         this.#finishTurn(event.total_cost_usd, Object.values(event.modelUsage));
@@ -105,7 +121,7 @@ export class ActivityTracker {
       case "assistant":
       case "user":
         if (event.parent_tool_use_id == null) {
-          this.#activity.state = "working";
+          this.#state = "working";
           this.#trackTools(event.message.content);
         }
         return;
@@ -116,8 +132,8 @@ export class ActivityTracker {
 
   #finishTurn(costUsd: number, usages: ModelUsage[]): void {
     this.#runningTools.clear();
-    this.#activity = {
-      state: "idle",
+    this.#state = "idle";
+    this.#usage.readProcessTotal({
       costUsd,
       tokens: {
         input: total(usages, "inputTokens"),
@@ -125,7 +141,7 @@ export class ActivityTracker {
         cacheRead: total(usages, "cacheReadInputTokens"),
         cacheCreation: total(usages, "cacheCreationInputTokens"),
       },
-    };
+    });
   }
 
   #trackTools(blocks: z.infer<typeof textOrBlocks>): void {

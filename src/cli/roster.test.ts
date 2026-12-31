@@ -21,8 +21,9 @@ async function contentsFor(operator: Operator, agent: string, count: number): Pr
 
 describe.concurrent("a change of the roster", () => {
   it("reaches the other agents as a notice from the supervisor", async () => {
+    const dying = [{ do: "exit" as const, code: 9 }];
     await using operator = new Operator({
-      peers: { crasher: { turns: [[], [{ do: "exit", code: 9 }]] } },
+      peers: { crasher: { turns: [[], dying], resumed: [dying] } },
     });
     await using lead = await openLead(operator);
 

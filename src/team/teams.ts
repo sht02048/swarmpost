@@ -26,10 +26,11 @@ import {
   reserveDraftFolder,
   type TeamFolder,
 } from "./folder.ts";
+import { LEAD } from "./lead.ts";
 import { hasErrorCode, OperatorError } from "./operator-error.ts";
 import { readReport } from "./report.ts";
 import { CLOSE_REPOSITORY_MS } from "./team-repository.ts";
-import { launchSupervisor, WRAP_UP_SIGNAL } from "./supervisor-launch.ts";
+import { launchSupervisor, STOP_NOW_SIGNAL, WRAP_UP_SIGNAL } from "./supervisor-launch.ts";
 import { isSupervisorLockHeld } from "./supervisor-lock.ts";
 
 const STOP_TIMEOUT_MS = 15_000;
@@ -106,13 +107,41 @@ export async function startTeam(teamsDir: string, name: string): Promise<TeamSta
   }
   if (supervisor === "missing") {
     throw new OperatorError(
-      `Team ${name} was already started, but its supervisor is missing. End it with: swarmpost stop ${name} --now`,
+      `Team ${name} was already started, but its supervisor is missing. Bring it back with: swarmpost resume ${name}. Or end it with: swarmpost stop ${name} --now`,
     );
   }
   if (snapshot !== undefined) {
     throw new OperatorError(`Team ${name} has already ended (${snapshot.team.state}).`);
   }
   await launchSupervisor(team, "run");
+  return readTeam(team).snapshot?.team.state ?? "starting";
+}
+
+export async function resumeTeam(teamsDir: string, name: string): Promise<TeamState> {
+  const team = requireTeam(teamsDir, name);
+  const { snapshot, supervisor } = readTeam(team);
+  if (snapshot === undefined) {
+    throw new OperatorError(
+      `Team ${name} has not been started. Start it with: swarmpost start ${name}`,
+    );
+  }
+  if (supervisor === "running") {
+    throw new OperatorError(`Team ${name} is already running.`);
+  }
+  if (supervisor === "none") {
+    throw new OperatorError(`Team ${name} has already ended (${snapshot.team.state}).`);
+  }
+  if (readReport(team) !== undefined) {
+    throw new OperatorError(
+      `Team ${name} already has its report, so there is nothing left to do. End it with: swarmpost stop ${name}`,
+    );
+  }
+  if (snapshot.agents.some((agent) => agent.name === LEAD && agent.state === "gone")) {
+    throw new OperatorError(
+      `Team ${name} was already ending when its supervisor died. End it with: swarmpost stop ${name}`,
+    );
+  }
+  await launchSupervisor(team, "resume");
   return readTeam(team).snapshot?.team.state ?? "starting";
 }
 
@@ -172,7 +201,7 @@ export async function waitForEnd(teamsDir: string, name: string): Promise<Status
     }
     if (supervisor === "missing") {
       throw new OperatorError(
-        `The supervisor of team ${name} is missing, so the team does not end on its own. End it with: swarmpost stop ${name}`,
+        `The supervisor of team ${name} is missing, so the team does not end on its own. Bring it back with: swarmpost resume ${name}. Or end it with: swarmpost stop ${name}`,
       );
     }
     if (supervisor === "none") {
@@ -268,7 +297,10 @@ export async function stopTeam(
     throw new OperatorError(`Team ${name} has already ended (${snapshot.team.state}).`);
   }
   if (supervisor === "running") {
-    signalSupervisor(snapshot.team.supervisorPid, wrapUp === null ? "SIGTERM" : WRAP_UP_SIGNAL);
+    signalSupervisor(
+      snapshot.team.supervisorPid,
+      wrapUp === null ? STOP_NOW_SIGNAL : WRAP_UP_SIGNAL,
+    );
     wrapUp?.onStart();
   } else {
     await launchSupervisor(team, "end-orphans");

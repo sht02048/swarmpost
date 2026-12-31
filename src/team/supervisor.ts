@@ -9,12 +9,15 @@ import { findAgentProcesses, ProcessTree } from "../runner/process-tree.ts";
 import { BoardServer } from "../tools/board-server.ts";
 import { saveOperatorAccess } from "../tools/operator-access.ts";
 import { type Config, loadConfig } from "./config.ts";
-import type { TeamDatabase } from "./database.ts";
-import { readManifest, type TeamFolder } from "./folder.ts";
+import { type AgentRecord, isRunning, type TeamDatabase } from "./database.ts";
+import { agentFolder, readManifest, type TeamFolder } from "./folder.ts";
 import { LEAD } from "./lead.ts";
 import { describeError } from "./operator-error.ts";
 import { addPullRequests, createDefaultReport, readReport, saveReport } from "./report.ts";
-import { type AgentPlan, Roster, type RunningAgent } from "./roster.ts";
+import { PortRanges } from "../sandbox/ports.ts";
+import { readSubscriptionToken } from "../runner/subscription-token.ts";
+import { sortForResume } from "./resume.ts";
+import { type AgentPlan, Roster } from "./roster.ts";
 import { closeRepository, TeamRepository } from "./team-repository.ts";
 import { HOUR_MS, SECOND_MS, waitUntil } from "./timer.ts";
 
@@ -41,6 +44,7 @@ export class Supervisor {
   readonly #stop: StopSignals;
   readonly #broken = Promise.withResolvers<never>();
   readonly #finished = Promise.withResolvers<void>();
+  readonly #leadDied = Promise.withResolvers<string>();
   #report: Report | undefined;
 
   constructor(team: TeamFolder, database: TeamDatabase, stop: StopSignals) {
@@ -61,10 +65,15 @@ export class Supervisor {
     await this.#endTeam(ending);
   }
 
+  async checkBeforeResume(): Promise<void> {
+    const { claudeCommand } = loadConfig();
+    await readClaudeVersion(claudeCommand, this.#stop.now);
+    readSubscriptionToken();
+    await this.#endOrphanProcesses();
+  }
+
   async endOrphans(): Promise<void> {
-    const agents = this.#database.read()?.agents ?? [];
-    const leaders = await findAgentProcesses(agents.map(({ sessionId }) => sessionId));
-    await Promise.all(leaders.map((leader) => new ProcessTree(leader).end()));
+    const agents = await this.#endOrphanProcesses();
     for (const { name, state } of agents) {
       if (state !== "dead") {
         this.#database.endAgent(name, "gone");
@@ -73,7 +82,25 @@ export class Supervisor {
     await this.#endTeam(STOPPED);
   }
 
+  async #endOrphanProcesses(): Promise<AgentRecord[]> {
+    const agents = this.#database.read()?.agents ?? [];
+    const leaders = await findAgentProcesses(agents.map(({ sessionId }) => sessionId));
+    await Promise.all(leaders.map((leader) => new ProcessTree(leader).end()));
+    using ranges = new PortRanges();
+    for (const { name, state, firstPort } of agents) {
+      if (state !== "gone" && firstPort !== null) {
+        await ranges.endServersLeftOn(firstPort, agentFolder(this.#team, name).root);
+      }
+    }
+    return agents;
+  }
+
   async #endTeam(ending: Ending): Promise<void> {
+    for (const agent of this.#database.read()?.agents ?? []) {
+      if (isRunning(agent)) {
+        this.#database.endAgent(agent.name, "gone");
+      }
+    }
     await this.#closeRepository(ending);
     try {
       await this.#save(await this.#closeReport(ending));
@@ -117,8 +144,12 @@ export class Supervisor {
 
   async #work(plans: AgentPlan[], onReady: () => void): Promise<Ending> {
     using board = new Board(this.#team.database);
-    for (const { name } of plans) {
-      board.addAgent(name);
+    const { resumed, left } = await sortForResume(this.#team, this.#database, board);
+    const newcomers = plans.filter(({ name }) => !resumed.some((agent) => agent.name === name));
+    for (const { name } of newcomers) {
+      if (!board.isAgent(name)) {
+        board.addAgent(name);
+      }
     }
     await using server = await BoardServer.start(board, this.#team.attachments);
     await saveOperatorAccess(this.#team.boardAccess, server.operatorAccess);
@@ -140,13 +171,17 @@ export class Supervisor {
       repository: teamRepository,
       stop: this.#stop.now,
       onFinish: (report) => this.#acceptReport(report),
+      onLeadDeath: (cause) => this.#leadDied.resolve(cause),
       onError,
     });
     if (this.#stop.afterWrapUp.aborted) {
       return STOPPED;
     }
     try {
-      const ending = await this.#waitForEnding(await roster.start(plans), limits.hours);
+      roster.announceLeft(left);
+      await roster.start(newcomers);
+      await roster.resume(resumed);
+      const ending = await this.#waitForEnding(limits.hours);
       await this.#windDown(ending, roster, config);
       return ending;
     } finally {
@@ -163,23 +198,18 @@ export class Supervisor {
     this.#finished.resolve();
   }
 
-  async #waitForEnding(agents: RunningAgent[], hours: number | null): Promise<Ending> {
+  async #waitForEnding(hours: number | null): Promise<Ending> {
     const ended = new AbortController();
-    const died = agents
-      .filter(({ plan }) => plan.name === LEAD)
-      .map(({ process }) =>
-        process.exited.then((reason): Ending => ({
-          state: "failed",
-          reason: `${LEAD} ended on its own: ${reason}`,
-        })),
-      );
     try {
       return await Promise.race([
         aborted(this.#stop.now).then(() => STOPPED),
         this.#finished.promise.then(() => FINISHED),
         aborted(this.#stop.afterWrapUp).then(() => STOPPED),
         ...(hours === null ? [] : [this.#runOutOfTime(hours, ended.signal)]),
-        ...died,
+        this.#leadDied.promise.then((cause): Ending => ({
+          state: "failed",
+          reason: `${LEAD} ended on its own: ${cause}`,
+        })),
         this.#broken.promise,
       ]);
     } finally {

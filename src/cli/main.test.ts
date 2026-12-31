@@ -54,14 +54,6 @@ describe("--help", () => {
 });
 
 describe("commands", () => {
-  it("fails resume as not implemented yet, with options too", () => {
-    const { status, stdout, stderr } = swarmpost("resume", "hello", "--json");
-
-    expect(status).toBe(1);
-    expect(stdout).toBe("");
-    expect(stderr).toContain("resume is not implemented yet");
-  });
-
   it.each([
     ["an unknown command", ["dance"], "Unknown command: dance"],
     ["an unknown option", ["--dance"], "--dance"],

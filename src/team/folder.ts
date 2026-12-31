@@ -49,6 +49,7 @@ export interface TeamFolder {
 }
 
 export interface AgentFolder {
+  root: string;
   work: string;
   temporary: string;
   settings: string;
@@ -94,6 +95,7 @@ export function agentFolder(team: TeamFolder, agent: string): AgentFolder {
   const own = join(team.agents, agent);
   const generated = join(team.state, "agents", agent);
   return {
+    root: own,
     work: join(own, "work"),
     temporary: join(own, "tmp"),
     settings: join(generated, "settings.json"),

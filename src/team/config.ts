@@ -36,10 +36,14 @@ const configSchema = z
       .optional(),
     claudeCommand: commandSchema.default("claude"),
     githubCommand: commandSchema.default("gh"),
+    browserCommand: commandSchema.optional(),
     maxAgents: z.int().positive().default(8),
     maxTotal: z.int().positive().default(16),
     stopGraceSeconds: z.number().positive().default(60),
     idleMinutes: z.number().positive().default(30),
+    silentMinutes: z.number().positive().default(15),
+    interruptSeconds: z.number().positive().default(60),
+    restartWindowMinutes: z.number().positive().default(30),
     mirrorSeconds: z.number().positive().default(30),
     maxFileMegabytes: z.number().positive().default(5),
     allowedDomains: z.array(allowedDomainSchema).default(DEFAULT_ALLOWED_DOMAINS),
@@ -68,6 +72,10 @@ function configDirectory(): string {
 
 export function secretsDirectory(): string {
   return join(configDirectory(), "secrets");
+}
+
+export function portLocksDirectory(): string {
+  return join(baseDirectory("XDG_STATE_HOME", ".local/state"), "ports");
 }
 
 function readConfigFile(path: string): string {

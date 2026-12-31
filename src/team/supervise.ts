@@ -4,7 +4,12 @@ import { TeamDatabase } from "./database.ts";
 import { openTeamFolder, type TeamFolder } from "./folder.ts";
 import type { AgentPlan } from "./roster.ts";
 import { Supervisor } from "./supervisor.ts";
-import { READY, type supervisorModeSchema, WRAP_UP_SIGNAL } from "./supervisor-launch.ts";
+import {
+  READY,
+  STOP_NOW_SIGNAL,
+  type supervisorModeSchema,
+  WRAP_UP_SIGNAL,
+} from "./supervisor-launch.ts";
 import { holdSupervisorLock } from "./supervisor-lock.ts";
 
 function reportReady(): void {
@@ -31,19 +36,29 @@ export async function supervise(
   using database = new TeamDatabase(team.database);
   const now = new AbortController();
   const afterWrapUp = new AbortController();
-  for (const signal of ["SIGTERM", "SIGINT"] as const) {
-    process.on(signal, () => now.abort());
-  }
+  process.on(STOP_NOW_SIGNAL, () => now.abort());
   process.on(WRAP_UP_SIGNAL, () => afterWrapUp.abort());
   const supervisor = new Supervisor(team, database, {
     now: now.signal,
     afterWrapUp: afterWrapUp.signal,
   });
-  if (mode === "end-orphans") {
+  const isStopped = (): boolean => now.signal.aborted || afterWrapUp.signal.aborted;
+  if (mode === "run") {
+    database.startTeam(process.pid);
+  } else {
+    database.setSupervisor(process.pid);
+  }
+  if (mode === "resume") {
+    await supervisor.checkBeforeResume().catch((error: unknown) => {
+      if (!isStopped()) {
+        throw error;
+      }
+    });
+  }
+  if (mode === "end-orphans" || (mode === "resume" && isStopped())) {
     reportReady();
     await supervisor.endOrphans();
     return;
   }
-  database.startTeam(process.pid);
   await supervisor.run(planAgents(team), reportReady);
 }

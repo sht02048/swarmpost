@@ -1,6 +1,6 @@
 import { type ChildProcess, spawn } from "node:child_process";
 import { once } from "node:events";
-import { mkdtemp, realpath, rm } from "node:fs/promises";
+import { lstat, mkdtemp, realpath, rm } from "node:fs/promises";
 import { createServer, type Server, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
@@ -37,9 +37,17 @@ export class HubServer implements AsyncDisposable {
     return new HubServer(hub, socket, server);
   }
 
+  async reconnect(clone: string): Promise<void> {
+    const settings = join(clone, ".git/config");
+    for (const path of [dirname(settings), settings]) {
+      if ((await lstat(path)).isSymbolicLink()) {
+        throw new Error(`${path} is a link, so its origin cannot be changed safely`);
+      }
+    }
+    await runGit(["config", "--file", settings, "remote.origin.url", this.#address]);
+  }
+
   async clone(directory: string, branch: string): Promise<void> {
-    const client = [process.execPath, siblingScript("hub-client-main"), this.socket];
-    const address = `ext::${client.map(escapeForRemoteHelper).join(" ")} %G/${basename(this.#hub)}`;
     const settings = [
       "protocol.ext.allow=always",
       "branch.autoSetupMerge=false",
@@ -61,7 +69,7 @@ export class HubServer implements AsyncDisposable {
       "origin",
       "--branch",
       branch,
-      address,
+      this.#address,
       directory,
     ]);
   }
@@ -76,6 +84,11 @@ export class HubServer implements AsyncDisposable {
       service.kill();
     }
     await rm(dirname(this.socket), { recursive: true, force: true });
+  }
+
+  get #address(): string {
+    const client = [process.execPath, siblingScript("hub-client-main"), this.socket];
+    return `ext::${client.map(escapeForRemoteHelper).join(" ")} %G/${basename(this.#hub)}`;
   }
 
   #serve(connection: Socket): void {

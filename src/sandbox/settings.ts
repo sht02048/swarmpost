@@ -3,6 +3,7 @@ import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 
 import { type AgentSettings, agentSettingsSchema } from "../contract/index.ts";
+import type { NetworkPermissions } from "../tools/definitions.ts";
 import { CREDENTIAL_VARIABLES } from "./environment.ts";
 
 const DENIED_COMMANDS = [
@@ -33,7 +34,11 @@ export interface SandboxPaths {
 
 const absoluteRule = (tool: "Edit" | "Read", path: string): string => `${tool}(/${path})`;
 
-export function createAgentSettings(paths: SandboxPaths, allowedDomains: string[]): AgentSettings {
+export function createAgentSettings(
+  paths: SandboxPaths,
+  allowedDomains: string[],
+  permissions: NetworkPermissions,
+): AgentSettings {
   const home = realpathSync(homedir());
   const customConfig = process.env["CLAUDE_CONFIG_DIR"];
   const unreadableDirectories = [
@@ -75,6 +80,7 @@ export function createAgentSettings(paths: SandboxPaths, allowedDomains: string[
         allowedDomains,
         strictAllowlist: true,
         ...(paths.sockets.length === 0 ? {} : { allowUnixSockets: paths.sockets }),
+        ...permissions,
       },
       credentials: {
         envVars: CREDENTIAL_VARIABLES.map((name) => ({ name, mode: "deny" })),

@@ -14,19 +14,6 @@ async function startTeam(operator: Operator): Promise<number> {
   return waitFor("the lead process", async () => operator.starts()[0]?.pid);
 }
 
-async function killSupervisor(operator: Operator): Promise<void> {
-  const [call = ""] = await waitFor("caffeinate", async () => {
-    const calls = operator.caffeinateCalls();
-    return calls.length === 0 ? undefined : calls;
-  });
-  process.kill(Number(call.slice(3)), "SIGKILL");
-  await operator.waitForStatus(
-    "hello",
-    "without a supervisor",
-    ({ team }) => team.supervisor === "missing",
-  );
-}
-
 describe.concurrent("stop --now", () => {
   it("ends a working lead and the supervisor, and the team is stopped", async () => {
     await using operator = new Operator({ turns: [LONG_TURN] });
@@ -118,7 +105,7 @@ describe.concurrent("a team whose supervisor was killed", () => {
     await using operator = new Operator();
     await startTeam(operator);
 
-    await killSupervisor(operator);
+    await operator.killSupervisor("hello");
 
     expect((await operator.status("hello")).team).toMatchObject({
       supervisor: "missing",
@@ -136,7 +123,7 @@ describe.concurrent("a team whose supervisor was killed", () => {
     await waitFor("the answer to finish", async () =>
       operator.records().find(({ kind }) => kind === "board"),
     );
-    await killSupervisor(operator);
+    await operator.killSupervisor("hello");
 
     await operator.run("stop", "hello");
 
@@ -148,7 +135,7 @@ describe.concurrent("a team whose supervisor was killed", () => {
     async (options) => {
       await using operator = new Operator({ ignoreSigterm: true, turns: [LONG_TURN] });
       const lead = await startTeam(operator);
-      await killSupervisor(operator);
+      await operator.killSupervisor("hello");
       expect(isAlive(lead)).toBe(true);
 
       expect((await operator.run("start", "hello")).stderr).toContain("supervisor is missing");
@@ -165,8 +152,9 @@ describe.concurrent("a team whose supervisor was killed", () => {
 });
 
 describe.concurrent("a team whose lead cannot work", () => {
-  it("fails when the lead ends on its own", async () => {
-    await using operator = new Operator({ turns: [[{ do: "exit", code: 3 }]] });
+  it("fails when the lead still ends on its own after three restarts", async () => {
+    const dying = [[{ do: "exit" as const, code: 3 }]];
+    await using operator = new Operator({ turns: dying, resumed: dying });
 
     await operator.run("start", "hello", "--spec", operator.writeSpec("1. Print hello."));
 
@@ -178,6 +166,7 @@ describe.concurrent("a team whose lead cannot work", () => {
     });
     expect(team.report?.summary).toContain("lead ended on its own: exit code 3");
     expect(agents).toMatchObject([{ name: "lead", state: "dead" }]);
+    expect(operator.starts()).toHaveLength(4);
   });
 
   it("ends the tool processes that a crashed lead left, even one that holds its output", async () => {
@@ -192,9 +181,8 @@ describe.concurrent("a team whose lead cannot work", () => {
     });
     await startTeam(operator);
 
-    const { team } = await operator.waitForState("hello", "failed");
+    await waitFor("the restarted lead", async () => operator.starts()[1]);
 
-    expect(team.failure).toBe("lead ended on its own: exit code 9");
     const [tool = 0] = operator.toolProcesses();
     expect(tool).toBeGreaterThan(0);
     expect(isAlive(tool)).toBe(false);

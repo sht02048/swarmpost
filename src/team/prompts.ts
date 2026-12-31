@@ -56,7 +56,7 @@ Your first task: turn the spec into the plan ${team.plan}, in the form that your
 
 export interface TeamMember {
   name: string;
-  soul: string;
+  soulFirstLine: string;
 }
 
 export function createCatchUp(
@@ -65,7 +65,9 @@ export function createCatchUp(
   peers: TeamMember[],
   posts: PlacedPost[],
 ): string {
-  const roster = peers.map(({ name, soul }) => `- ${name}: ${maskHumanHeader(describeSoul(soul))}`);
+  const roster = peers.map(
+    ({ name, soulFirstLine }) => `- ${name}: ${maskHumanHeader(describeSoul(soulFirstLine))}`,
+  );
   const recent = posts.map(({ post, room }) => describePost(post, room));
   return `You have just joined the team. Your job is in your soul, in your system prompt.
 

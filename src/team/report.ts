@@ -61,7 +61,7 @@ export async function createDefaultReport(
       `Agents:\n\n${list(agents.map(describeAgent))}`,
       `Last posts:\n\n${list(posts.map(describePost))}`,
     ].join("\n\n"),
-    items,
+    items: items.map(({ spec, status, note }) => ({ spec, status, note })),
     deviations: interpretations,
     prs: [],
   };

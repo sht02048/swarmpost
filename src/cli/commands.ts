@@ -13,6 +13,7 @@ import {
   listTeams,
   readChat,
   readStatus,
+  resumeTeam,
   sayToTeam,
   startTeam,
   stopTeam,
@@ -34,7 +35,7 @@ import { formatChat, formatList, formatStatus } from "./format.ts";
 interface Command {
   summary: string;
   usage: string;
-  run?: (args: string[]) => void | Promise<void>;
+  run: (args: string[]) => void | Promise<void>;
 }
 
 function print(json: boolean, output: object, text: string): void {
@@ -113,6 +114,12 @@ async function runStop(args: string[]): Promise<void> {
   printTeam(json, name, state, `Team ${name} is ${state}.`);
 }
 
+async function runResume(args: string[]): Promise<void> {
+  const { json, name } = parseTeam(args);
+  const state = await resumeTeam(loadConfig().teamsDir, name);
+  printTeam(json, name, state, `Resumed team ${name}. See it with: swarmpost status ${name}`);
+}
+
 function runClean(args: string[]): void {
   const { json, name } = parseTeam(args);
   cleanTeam(loadConfig().teamsDir, name);
@@ -176,8 +183,9 @@ export const COMMANDS = new Map<string, Command>([
   [
     "resume",
     {
-      summary: "Bring back a team whose supervisor died (not implemented yet)",
-      usage: "resume",
+      summary: "Bring back a team whose supervisor died, with every agent that had not left",
+      usage: "resume <team>",
+      run: runResume,
     },
   ],
   [

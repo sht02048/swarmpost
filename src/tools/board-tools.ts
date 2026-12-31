@@ -14,6 +14,7 @@ import {
 import { maskHumanHeader } from "../delivery/format.ts";
 import { answer } from "./answer.ts";
 import { resolveAttachments } from "./attachments.ts";
+import { addBrowserTool } from "./browser-tool.ts";
 import { addGitHubTools } from "./github-tools.ts";
 import { addDoneTool, addLeadTools, type AgentActions } from "./team-tools.ts";
 
@@ -86,6 +87,9 @@ export function createBoardTools(
   }
   if (actions.onGitHub !== undefined) {
     addGitHubTools(server, actions.onGitHub);
+  }
+  if (actions.runBrowser !== undefined) {
+    addBrowserTool(server, actions.runBrowser);
   }
   return server;
 }

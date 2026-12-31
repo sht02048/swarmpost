@@ -1,10 +1,12 @@
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
+import { once } from "node:events";
 import { appendFileSync, existsSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname } from "node:path";
 import { createInterface } from "node:readline";
 import { setTimeout as delay } from "node:timers/promises";
+import { z } from "zod";
 
 import { LEAD } from "../src/team/lead.ts";
 import type { BoardClient } from "./board-client.ts";
@@ -13,9 +15,18 @@ import { type Record, type Scenario, scenarioSchema, type Step } from "./fake-cl
 const MODEL = "fake-model";
 const RELEASE_POLL_MS = 50;
 const agent = basename(dirname(process.cwd()));
-const sessionId = readOption("--session-id") ?? randomUUID();
+const resumedId = readOption("--resume");
+const sessionId = resumedId ?? readOption("--session-id") ?? randomUUID();
+const interruptSchema = z.object({
+  type: z.literal("control_request"),
+  request_id: z.string(),
+  request: z.object({ subtype: z.literal("interrupt") }),
+});
+const SERVER =
+  'require("node:net").createServer().listen(Number(process.env.PORT), "127.0.0.1", () => process.stdout.write("ready"))';
 
 let costUsd = 0;
+let interrupted = Promise.withResolvers<void>();
 let board: BoardClient | undefined;
 const tokens = { inputTokens: 0, outputTokens: 0 };
 
@@ -92,6 +103,19 @@ function spawnToolProcess(stdout: "ignore" | "inherit"): void {
   }
 }
 
+async function startServer(): Promise<void> {
+  const server = spawn(process.execPath, ["-e", SERVER], {
+    detached: true,
+    stdio: ["ignore", "pipe", "ignore"],
+  });
+  await once(server.stdout, "data");
+  server.stdout.destroy();
+  server.unref();
+  if (server.pid !== undefined) {
+    record({ kind: "spawn", pid: server.pid });
+  }
+}
+
 async function runStep(step: Step): Promise<void> {
   switch (step.do) {
     case "say":
@@ -124,6 +148,12 @@ async function runStep(step: Step): Promise<void> {
     case "spawn":
       spawnToolProcess(step.stdout);
       return;
+    case "serve":
+      await startServer();
+      return;
+    case "complain":
+      process.stderr.write(`${step.text}\n`);
+      return;
     case "wait":
       await delay(step.ms);
       return;
@@ -145,15 +175,32 @@ async function runStep(step: Step): Promise<void> {
 
 async function runTurn(steps: Step[]): Promise<void> {
   emit({ type: "system", subtype: "init", model: MODEL, cwd: process.cwd(), tools: [] });
+  interrupted = Promise.withResolvers();
+  const stopped = interrupted.promise.then(() => true);
   for (const step of steps) {
-    await runStep(step);
+    if (await Promise.race([stopped, runStep(step).then(() => false)])) {
+      break;
+    }
   }
   emitResult();
+}
+
+function answerInterrupt(line: string): boolean {
+  const { data } = interruptSchema.safeParse(JSON.parse(line));
+  if (data === undefined) {
+    return false;
+  }
+  const response = { subtype: "success", request_id: data.request_id };
+  process.stdout.write(`${JSON.stringify({ type: "control_response", response })}\n`);
+  interrupted.resolve();
+  return true;
 }
 
 async function serve(scenario: Scenario): Promise<void> {
   record({
     kind: "start",
+    agent,
+    ports: { first: process.env["PORT"], range: process.env["SWARM_PORT_RANGE"] },
     pid: process.pid,
     args: process.argv.slice(2),
     envNames: Object.keys(process.env).toSorted(),
@@ -164,11 +211,15 @@ async function serve(scenario: Scenario): Promise<void> {
   if (scenario.ignoreSigterm) {
     process.on("SIGTERM", () => record({ kind: "sigterm" }));
   }
-  const { turns: script } = agent === LEAD ? scenario : (scenario.peers[agent] ?? { turns: [] });
-  const turns = script.values();
+  const { turns: first, resumed } =
+    agent === LEAD ? scenario : (scenario.peers[agent] ?? { turns: [], resumed: [] });
+  const turns = (resumedId === undefined ? first : resumed).values();
   let running = Promise.resolve();
   for await (const line of createInterface({ input: process.stdin })) {
     record({ kind: "stdin", agent, line });
+    if (answerInterrupt(line)) {
+      continue;
+    }
     running = running.then(() => runTurn(turns.next().value ?? []));
   }
   await running;

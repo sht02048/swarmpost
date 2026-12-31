@@ -154,7 +154,7 @@ describe.concurrent("--hours", () => {
   it("ends the team like stop, and the report names the time limit", async () => {
     await using operator = new Operator();
     operator.writeConfig("stopGraceSeconds = 0.5");
-    await start(operator, "--hours", "0.001");
+    await start(operator, "--hours", "0.003");
 
     const { team } = await operator.waitForState("hello", "stopped");
 
