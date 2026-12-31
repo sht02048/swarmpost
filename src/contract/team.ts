@@ -71,19 +71,34 @@ export const tokenUsageSchema = z.object({
 /** Tokens that an agent has used since it started. */
 export type TokenUsage = z.infer<typeof tokenUsageSchema>;
 
-/** What a team leaves at its end. */
+/** One spec item in a report. */
+export const reportItemSchema = z.object({
+  spec: z.string().describe("The spec item: its number and what it asks for"),
+  status: z.enum(["done", "partial", "not_done"]),
+  note: z
+    .string()
+    .optional()
+    .describe("What is missing and why. Required when the status is not_done"),
+});
+
+/** One spec item in a report. */
+export type ReportItem = z.infer<typeof reportItemSchema>;
+
+/**
+ * What a team leaves at its end. Lead writes it with `finish`. When the team ends without that,
+ * swarmpost makes one from the plan and the board.
+ */
 export const reportSchema = z.object({
   summary: z.string(),
-  items: z.array(
-    z.object({
-      spec: z.string(),
-      status: z.enum(["done", "partial", "not_done"]),
-      note: z.string().optional(),
-    }),
-  ),
-  deviations: z.array(z.string()),
-  prs: z.array(z.string()),
+  items: z.array(reportItemSchema),
+  deviations: z
+    .array(z.string())
+    .describe("What the team did differently from the spec, and how it read the unclear points"),
+  prs: z.array(z.string()).describe("Links of the pull requests that the team opened"),
 });
+
+/** What a team leaves at its end. */
+export type Report = z.infer<typeof reportSchema>;
 
 /** One agent in the output of `swarmpost status --json`. */
 export const agentStatusSchema = z.object({

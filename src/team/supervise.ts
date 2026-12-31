@@ -4,7 +4,7 @@ import { TeamDatabase } from "./database.ts";
 import { openTeamFolder, type TeamFolder } from "./folder.ts";
 import type { AgentPlan } from "./roster.ts";
 import { Supervisor } from "./supervisor.ts";
-import { READY, type supervisorModeSchema } from "./supervisor-launch.ts";
+import { READY, type supervisorModeSchema, WRAP_UP_SIGNAL } from "./supervisor-launch.ts";
 import { holdSupervisorLock } from "./supervisor-lock.ts";
 
 function reportReady(): void {
@@ -29,11 +29,16 @@ export async function supervise(
     throw new Error("Another supervisor is running this team");
   }
   using database = new TeamDatabase(team.database);
-  const stop = new AbortController();
+  const now = new AbortController();
+  const afterWrapUp = new AbortController();
   for (const signal of ["SIGTERM", "SIGINT"] as const) {
-    process.on(signal, () => stop.abort());
+    process.on(signal, () => now.abort());
   }
-  const supervisor = new Supervisor(team, database, stop.signal);
+  process.on(WRAP_UP_SIGNAL, () => afterWrapUp.abort());
+  const supervisor = new Supervisor(team, database, {
+    now: now.signal,
+    afterWrapUp: afterWrapUp.signal,
+  });
   if (mode === "end-orphans") {
     reportReady();
     await supervisor.endOrphans();

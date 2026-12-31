@@ -21,6 +21,8 @@ import {
   type ChatOutput,
   chatOutputSchema,
   listOutputSchema,
+  type Report,
+  reportSchema,
   type StatusOutput,
   statusOutputSchema,
 } from "../src/contract/index.ts";
@@ -191,6 +193,19 @@ export class Operator implements AsyncDisposable {
     return BoardClient.fromConfig(join(this.teamsDir, team, "state/agents", agent, "mcp.json"));
   }
 
+  writePlan(team: string, text: string): void {
+    writeFileSync(join(this.teamsDir, team, "shared/PLAN.md"), text);
+  }
+
+  readReportText(team: string): string {
+    return readFileSync(join(this.teamsDir, team, "report.md"), "utf8");
+  }
+
+  readReport(team: string): Report {
+    const text = readFileSync(join(this.teamsDir, team, "report.json"), "utf8");
+    return reportSchema.parse(JSON.parse(text));
+  }
+
   readLog(team: string, name: string): string {
     return readFileSync(join(this.teamsDir, team, "logs", name), "utf8");
   }
@@ -232,10 +247,8 @@ export class Operator implements AsyncDisposable {
     if (!existsSync(this.#record)) {
       return [];
     }
-    return readFileSync(this.#record, "utf8")
-      .trimEnd()
-      .split("\n")
-      .map((line) => recordSchema.parse(JSON.parse(line)));
+    const completeLines = readFileSync(this.#record, "utf8").split("\n").slice(0, -1);
+    return completeLines.map((line) => recordSchema.parse(JSON.parse(line)));
   }
 
   starts(): StartRecord[] {

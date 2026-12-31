@@ -22,11 +22,13 @@ import {
   type TeamFolder,
 } from "./folder.ts";
 import { hasErrorCode, OperatorError } from "./operator-error.ts";
-import { launchSupervisor } from "./supervisor-launch.ts";
+import { readReport } from "./report.ts";
+import { launchSupervisor, WRAP_UP_SIGNAL } from "./supervisor-launch.ts";
 import { isSupervisorLockHeld } from "./supervisor-lock.ts";
 
 const STOP_TIMEOUT_MS = 15_000;
 const STOP_POLL_MS = 50;
+const END_POLL_MS = 250;
 
 function requireTeam(teamsDir: string, name: string): TeamFolder {
   const team = findTeamFolder(teamsDir, name);
@@ -102,6 +104,7 @@ export function readStatus(teamsDir: string, name: string): StatusOutput {
   const { snapshot, supervisor } = readTeam(team);
   const agents = snapshot?.agents ?? [];
   const lastSeq = readLastSeq(team.database);
+  const report = readReport(team);
   return {
     protocol,
     team: {
@@ -118,6 +121,7 @@ export function readStatus(teamsDir: string, name: string): StatusOutput {
       runningAgents: agents.filter(isRunning).length,
       totalAgents: agents.length,
       ...(lastSeq === undefined ? {} : { lastSeq }),
+      ...(report === undefined ? {} : { report }),
     },
     agents: agents.map((agent) => ({
       name: agent.name,
@@ -130,6 +134,26 @@ export function readStatus(teamsDir: string, name: string): StatusOutput {
       tokens: agent.tokens,
     })),
   };
+}
+
+export async function waitForEnd(teamsDir: string, name: string): Promise<StatusOutput> {
+  const team = requireTeam(teamsDir, name);
+  for (;;) {
+    const { snapshot, supervisor } = readTeam(team);
+    if (snapshot === undefined) {
+      throw new OperatorError(`Team ${name} has not been started.`);
+    }
+    if (supervisor === "missing") {
+      throw new OperatorError(
+        `The supervisor of team ${name} is missing, so the team does not end on its own. End it with: swarmpost stop ${name}`,
+      );
+    }
+    if (supervisor === "none") {
+      await waitUntilSupervisorEnds(team, name, STOP_TIMEOUT_MS);
+      return readStatus(teamsDir, name);
+    }
+    await delay(END_POLL_MS);
+  }
 }
 
 export function readChat(teamsDir: string, name: string, after: number): ChatOutput {
@@ -174,8 +198,12 @@ export function listTeams(teamsDir: string): ListOutput {
   };
 }
 
-async function waitUntilSupervisorEnds(team: TeamFolder, name: string): Promise<void> {
-  const deadline = Date.now() + STOP_TIMEOUT_MS;
+async function waitUntilSupervisorEnds(
+  team: TeamFolder,
+  name: string,
+  timeoutMs: number,
+): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
   while (isSupervisorLockHeld(team.supervisorLock)) {
     if (Date.now() > deadline) {
       throw new OperatorError(`Team ${name} did not stop in time. See ${team.supervisorLog}`);
@@ -184,9 +212,9 @@ async function waitUntilSupervisorEnds(team: TeamFolder, name: string): Promise<
   }
 }
 
-function askToStop(supervisorPid: number): void {
+function signalSupervisor(pid: number, signal: NodeJS.Signals): void {
   try {
-    process.kill(supervisorPid, "SIGTERM");
+    process.kill(pid, signal);
   } catch (error) {
     if (!hasErrorCode(error, "ESRCH")) {
       throw error;
@@ -194,7 +222,16 @@ function askToStop(supervisorPid: number): void {
   }
 }
 
-export async function stopTeamNow(teamsDir: string, name: string): Promise<TeamState> {
+export interface WrapUp {
+  graceMs: number;
+  onStart: () => void;
+}
+
+export async function stopTeam(
+  teamsDir: string,
+  name: string,
+  wrapUp: WrapUp | null,
+): Promise<TeamState> {
   const team = requireTeam(teamsDir, name);
   const { snapshot, supervisor } = readTeam(team);
   if (snapshot === undefined) {
@@ -204,11 +241,12 @@ export async function stopTeamNow(teamsDir: string, name: string): Promise<TeamS
     throw new OperatorError(`Team ${name} has already ended (${snapshot.team.state}).`);
   }
   if (supervisor === "running") {
-    askToStop(snapshot.team.supervisorPid);
+    signalSupervisor(snapshot.team.supervisorPid, wrapUp === null ? "SIGTERM" : WRAP_UP_SIGNAL);
+    wrapUp?.onStart();
   } else {
     await launchSupervisor(team, "end-orphans");
   }
-  await waitUntilSupervisorEnds(team, name);
+  await waitUntilSupervisorEnds(team, name, STOP_TIMEOUT_MS + (wrapUp?.graceMs ?? 0));
   const state = readTeamDatabase(team.database)?.team.state;
   if (state === undefined || !hasEnded(state)) {
     throw new OperatorError(

@@ -53,7 +53,7 @@ describe("the board server", () => {
 
     expect(await builder.toolNames()).toEqual(everyone);
     expect(await lead.toolNames()).toEqual(
-      [...everyone, "create_channel", "retire", "spawn"].toSorted(),
+      [...everyone, "create_channel", "finish", "retire", "spawn"].toSorted(),
     );
   });
 

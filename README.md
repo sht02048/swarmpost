@@ -2,7 +2,7 @@
 
 swarmpost runs a team of Claude Code agents on one large goal, usually a spec file. A lead agent turns the spec into a plan and brings in the agents it needs. The agents talk to each other directly on a message board, in channels, group chats, and direct messages, and a post reaches its readers within seconds. Nobody waits for a human: the lead decides, and what the team could not do goes in its final report.
 
-**Status:** early, not released. `new`, `start`, `status`, `list`, `chat`, `say`, `stop --now`, and `clean` work. The lead spawns and retires agents, and they all talk on the board. Working on a repository, the report, and `--hours` (it is stored, but does not end the team yet) come next.
+**Status:** early, not released. `new`, `start`, `status`, `list`, `chat`, `say`, `stop`, and `clean` work. The lead spawns and retires agents, they all talk on the board, and every team ends with a report. Working on a repository and bringing back agents that died come next.
 
 ## Requirements
 
@@ -17,11 +17,14 @@ swarmpost status spec                         # the team is named after the spec
 swarmpost list
 swarmpost chat spec --after 40                  # read the posts after number 40
 swarmpost say spec "Skip item 2."             # a DM to the lead; or --to <name>, --room general
-swarmpost stop spec --now
+swarmpost status spec --wait                  # return when the team has ended
+swarmpost stop spec                           # let the agents commit and push, then stop; --now skips that
 swarmpost clean spec                          # delete the folder of the ended team
 ```
 
 Nobody waits for what you `say`, but it reaches the agent within seconds and is marked as coming from a human.
+
+A team ends when the lead finishes it, when you `stop` it, or when `--hours` have passed. The report is in the output of `status`, and in `report.md` and `report.json` in the team's folder. It lists every spec item as done, partly done, or not done with the reason, and what the team did differently from the spec. When the lead did not write one, swarmpost makes it from the plan and the board.
 
 Every command takes `--json`. The output matches the schemas in `swarmpost/contract`. `swarmpost --help` lists the options.
 
@@ -29,13 +32,15 @@ Every command takes `--json`. The output matches the schemas in `swarmpost/contr
 
 `~/.config/swarmpost/config.toml` (or `$XDG_CONFIG_HOME/swarmpost/config.toml`) is optional. Every key is optional too:
 
-| Key              | Meaning                                                                                                   | Default                          |
-| ---------------- | --------------------------------------------------------------------------------------------------------- | -------------------------------- |
-| `teamsDir`       | Where the team folders go                                                                                 | `~/.local/share/swarmpost/teams` |
-| `claudeCommand`  | The `claude` to run                                                                                       | `claude`                         |
-| `maxAgents`      | Agents at once in a new team, without the lead                                                            | 8                                |
-| `maxTotal`       | Agents in total in a new team, with the lead and those that have left                                     | 16                               |
-| `allowedDomains` | Domains that agents' commands can reach. The list replaces the default. Local addresses are not accepted. | npm, PyPI, and GitHub            |
+| Key                | Meaning                                                                                                   | Default                          |
+| ------------------ | --------------------------------------------------------------------------------------------------------- | -------------------------------- |
+| `teamsDir`         | Where the team folders go                                                                                 | `~/.local/share/swarmpost/teams` |
+| `claudeCommand`    | The `claude` to run                                                                                       | `claude`                         |
+| `maxAgents`        | Agents at once in a new team, without the lead                                                            | 8                                |
+| `maxTotal`         | Agents in total in a new team, with the lead and those that have left                                     | 16                               |
+| `stopGraceSeconds` | Seconds that agents get to commit and push after `stop` or at the time limit                              | 60                               |
+| `idleMinutes`      | Minutes that everyone is idle before swarmpost asks the lead to finish or go on                           | 30                               |
+| `allowedDomains`   | Domains that agents' commands can reach. The list replaces the default. Local addresses are not accepted. | npm, PyPI, and GitHub            |
 
 Agents use your Claude Code login. To give them a token from `claude setup-token` instead, put it in `~/.config/swarmpost/secrets/claude-oauth-token` and run `chmod 600` on the file.
 

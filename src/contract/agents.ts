@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { agentNameSchema, channelNameSchema, roomSchema } from "./board.ts";
+import { reportItemSchema, reportSchema } from "./team.ts";
 
 const MAX_SOUL_LENGTH = 2_000;
 const MAX_REASON_LENGTH = 1_000;
@@ -98,3 +99,21 @@ export const createChannelInputSchema = z.object({
 
 /** Output of the board tool `create_channel`. */
 export const createChannelOutputSchema = z.object({ room: roomSchema });
+
+const finishedItemSchema = reportItemSchema.refine(
+  ({ status, note }) => status !== "not_done" || (note !== undefined && note.trim() !== ""),
+  { path: ["note"], message: "Write in note why this item is not done." },
+);
+
+/** Input of the board tool `finish`, which only lead has. */
+export const finishInputSchema = z.object({
+  report: reportSchema.extend({
+    summary: z.string().trim().min(1).describe("What the team achieved, in a few sentences"),
+    items: z.array(finishedItemSchema).min(1).describe("Every item of the spec"),
+    deviations: reportSchema.shape.deviations.default([]),
+    prs: reportSchema.shape.prs.default([]),
+  }),
+});
+
+/** Output of the board tool `finish`: the path of the readable report. */
+export const finishOutputSchema = z.object({ report: z.string() });

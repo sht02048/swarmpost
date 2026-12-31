@@ -1,29 +1,48 @@
 import { once } from "node:events";
 
 import { Board } from "../board/board.ts";
+import { BoardError } from "../board/board-error.ts";
+import type { Report } from "../contract/index.ts";
 import { Delivery } from "../delivery/delivery.ts";
 import { readClaudeVersion } from "../runner/claude-version.ts";
 import { findAgentProcesses, ProcessTree } from "../runner/process-tree.ts";
 import { BoardServer } from "../tools/board-server.ts";
 import { saveOperatorAccess } from "../tools/operator-access.ts";
-import { loadConfig } from "./config.ts";
+import { type Config, loadConfig } from "./config.ts";
 import type { TeamDatabase } from "./database.ts";
 import { readManifest, type TeamFolder } from "./folder.ts";
 import { LEAD } from "./lead.ts";
 import { describeError } from "./operator-error.ts";
+import { createDefaultReport, readReport, saveReport } from "./report.ts";
 import { type AgentPlan, Roster, type RunningAgent } from "./roster.ts";
+import { HOUR_MS, SECOND_MS, waitUntil } from "./timer.ts";
 
-type Ending = { state: "stopped" } | { state: "failed"; failure: string };
+type Ending = { state: "finished" } | { state: "stopped" | "failed"; reason: string };
 
-const STOPPED: Ending = { state: "stopped" };
+const FINISHED: Ending = { state: "finished" };
+const STOPPED: Ending = { state: "stopped", reason: "stopped by operator" };
+const OUT_OF_TIME: Ending = { state: "stopped", reason: "time limit reached" };
+
+export interface StopSignals {
+  now: AbortSignal;
+  afterWrapUp: AbortSignal;
+}
+
+async function aborted(signal: AbortSignal): Promise<void> {
+  if (!signal.aborted) {
+    await once(signal, "abort");
+  }
+}
 
 export class Supervisor {
   readonly #team: TeamFolder;
   readonly #database: TeamDatabase;
-  readonly #stop: AbortSignal;
+  readonly #stop: StopSignals;
   readonly #broken = Promise.withResolvers<never>();
+  readonly #finished = Promise.withResolvers<void>();
+  #report: Report | undefined;
 
-  constructor(team: TeamFolder, database: TeamDatabase, stop: AbortSignal) {
+  constructor(team: TeamFolder, database: TeamDatabase, stop: StopSignals) {
     this.#team = team;
     this.#database = database;
     this.#stop = stop;
@@ -32,13 +51,13 @@ export class Supervisor {
 
   async run(plans: AgentPlan[], onReady: () => void): Promise<void> {
     const ending = await this.#work(plans, onReady).catch((error: unknown): Ending => {
-      if (this.#stop.aborted) {
+      if (this.#stop.now.aborted) {
         return STOPPED;
       }
       console.error(error);
-      return { state: "failed", failure: describeError(error) };
+      return { state: "failed", reason: describeError(error) };
     });
-    this.#database.endTeam(ending.state, "failure" in ending ? ending.failure : null);
+    await this.#endTeam(ending);
   }
 
   async endOrphans(): Promise<void> {
@@ -50,7 +69,35 @@ export class Supervisor {
         this.#database.endAgent(name, "gone");
       }
     }
-    this.#database.endTeam("stopped", null);
+    await this.#endTeam(STOPPED);
+  }
+
+  async #endTeam(ending: Ending): Promise<void> {
+    try {
+      await this.#save(await this.#closeReport(ending));
+    } catch (error) {
+      console.error("Could not make the report:", error);
+    }
+    this.#database.endTeam(ending.state, ending.state === "failed" ? ending.reason : null);
+  }
+
+  async #save(report: Report): Promise<void> {
+    try {
+      await saveReport(this.#team, readManifest(this.#team).name, report);
+    } catch (error) {
+      console.error("Could not write the report:", error);
+    }
+  }
+
+  async #closeReport(ending: Ending): Promise<Report> {
+    const written = this.#report ?? readReport(this.#team);
+    if (ending.state === "finished" && written !== undefined) {
+      return written;
+    }
+    const reason = "reason" in ending ? ending.reason : ending.state;
+    return written === undefined
+      ? createDefaultReport(this.#team, this.#database.read()?.agents ?? [], reason)
+      : { ...written, deviations: [...written.deviations, `The team ended early: ${reason}`] };
   }
 
   async #work(plans: AgentPlan[], onReady: () => void): Promise<Ending> {
@@ -62,38 +109,87 @@ export class Supervisor {
     await saveOperatorAccess(this.#team.boardAccess, server.operatorAccess);
     onReady();
     const config = loadConfig();
-    this.#database.setClaudeVersion(await readClaudeVersion(config.claudeCommand, this.#stop));
+    this.#database.setClaudeVersion(await readClaudeVersion(config.claudeCommand, this.#stop.now));
+    const { limits } = readManifest(this.#team);
     const onError = (error: unknown): void => this.#broken.reject(error);
     const roster = new Roster({
       team: this.#team,
-      limits: readManifest(this.#team).limits,
+      limits,
       config,
       database: this.#database,
       board,
       server,
       delivery: new Delivery(board, onError),
-      stop: this.#stop,
+      stop: this.#stop.now,
+      onFinish: (report) => this.#acceptReport(report),
       onError,
     });
+    if (this.#stop.afterWrapUp.aborted) {
+      return STOPPED;
+    }
     try {
-      return await this.#waitForEnding(await roster.start(plans));
+      const ending = await this.#waitForEnding(await roster.start(plans), limits.hours);
+      await this.#windDown(ending, roster, config);
+      return ending;
     } finally {
       await roster.endAll();
     }
   }
 
-  #waitForEnding(agents: RunningAgent[]): Promise<Ending> {
-    const stopped = this.#stop.aborted
-      ? Promise.resolve(STOPPED)
-      : once(this.#stop, "abort").then(() => STOPPED);
+  async #acceptReport(report: Report): Promise<void> {
+    if (this.#report !== undefined) {
+      throw new BoardError("You have already finished the team. It is ending now.");
+    }
+    this.#report = report;
+    await this.#save(report);
+    this.#finished.resolve();
+  }
+
+  async #waitForEnding(agents: RunningAgent[], hours: number | null): Promise<Ending> {
+    const ended = new AbortController();
     const died = agents
       .filter(({ plan }) => plan.name === LEAD)
       .map(({ process }) =>
         process.exited.then((reason): Ending => ({
           state: "failed",
-          failure: `${LEAD} ended on its own: ${reason}`,
+          reason: `${LEAD} ended on its own: ${reason}`,
         })),
       );
-    return Promise.race([stopped, ...died, this.#broken.promise]);
+    try {
+      return await Promise.race([
+        aborted(this.#stop.now).then(() => STOPPED),
+        this.#finished.promise.then(() => FINISHED),
+        aborted(this.#stop.afterWrapUp).then(() => STOPPED),
+        ...(hours === null ? [] : [this.#runOutOfTime(hours, ended.signal)]),
+        ...died,
+        this.#broken.promise,
+      ]);
+    } finally {
+      ended.abort();
+    }
+  }
+
+  async #runOutOfTime(hours: number, signal: AbortSignal): Promise<Ending> {
+    const startedAt = this.#database.read()?.team.startedAt;
+    const start = startedAt === undefined ? Date.now() : Date.parse(startedAt);
+    await waitUntil(start + hours * HOUR_MS, signal);
+    return OUT_OF_TIME;
+  }
+
+  async #windDown(ending: Ending, roster: Roster, config: Config): Promise<void> {
+    if (ending.state === "failed" || this.#stop.now.aborted) {
+      return;
+    }
+    const windingDown =
+      ending.state === "finished"
+        ? roster.finish()
+        : roster.wrapUp(config.stopGraceSeconds * SECOND_MS);
+    try {
+      await Promise.race([windingDown, aborted(this.#stop.now), this.#broken.promise]);
+    } catch (error) {
+      if (!this.#stop.now.aborted) {
+        console.error("The team could not wind down:", error);
+      }
+    }
   }
 }

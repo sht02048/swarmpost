@@ -103,15 +103,13 @@ describe.concurrent("stop --now", () => {
     });
   });
 
-  it("is the only way to stop so far", async () => {
-    await using operator = new Operator();
+  it("leaves a report too", async () => {
+    await using operator = new Operator({ turns: [LONG_TURN] });
     await startTeam(operator);
 
-    const { status, stderr } = await operator.run("stop", "hello");
+    await operator.run("stop", "hello", "--now");
 
-    expect(status).toBe(1);
-    expect(stderr).toContain("stop --now");
-    expect((await operator.status("hello")).team.supervisor).toBe("running");
+    expect((await operator.status("hello")).team.report?.summary).toContain("stopped by operator");
   });
 });
 
@@ -128,22 +126,42 @@ describe.concurrent("a team whose supervisor was killed", () => {
     });
   });
 
-  it("cannot be started or cleaned, but stop --now ends its lead and closes it", async () => {
-    await using operator = new Operator({ ignoreSigterm: true, turns: [LONG_TURN] });
-    const lead = await startTeam(operator);
-    await killSupervisor(operator);
-    expect(isAlive(lead)).toBe(true);
-
-    expect((await operator.run("start", "hello")).stderr).toContain("supervisor is missing");
-    expect((await operator.run("clean", "hello")).status).toBe(1);
-    await operator.run("stop", "hello", "--now");
-
-    expect(isAlive(lead)).toBe(false);
-    expect((await operator.status("hello")).team).toMatchObject({
-      state: "stopped",
-      supervisor: "none",
+  it("keeps the report that lead gave before", async () => {
+    const report = { summary: "It prints hello.", items: [{ spec: "1", status: "done" }] };
+    await using operator = new Operator({
+      ignoreSigterm: true,
+      turns: [[{ do: "board", tool: "finish", input: { report } }, ...LONG_TURN]],
     });
+    await startTeam(operator);
+    await waitFor("the answer to finish", async () =>
+      operator.records().find(({ kind }) => kind === "board"),
+    );
+    await killSupervisor(operator);
+
+    await operator.run("stop", "hello");
+
+    expect((await operator.status("hello")).team).toMatchObject({ state: "stopped", report });
   });
+
+  it.each([[["--now"]], [[]]])(
+    "cannot be started or cleaned, but is ended by stop %j",
+    async (options) => {
+      await using operator = new Operator({ ignoreSigterm: true, turns: [LONG_TURN] });
+      const lead = await startTeam(operator);
+      await killSupervisor(operator);
+      expect(isAlive(lead)).toBe(true);
+
+      expect((await operator.run("start", "hello")).stderr).toContain("supervisor is missing");
+      expect((await operator.run("clean", "hello")).status).toBe(1);
+      expect((await operator.run("status", "hello", "--wait")).stderr).toContain("is missing");
+      await operator.run("stop", "hello", ...options);
+
+      expect(isAlive(lead)).toBe(false);
+      const { team } = await operator.status("hello");
+      expect(team).toMatchObject({ state: "stopped", supervisor: "none" });
+      expect(team.report?.summary).toContain("stopped by operator");
+    },
+  );
 });
 
 describe.concurrent("a team whose lead cannot work", () => {
@@ -158,6 +176,7 @@ describe.concurrent("a team whose lead cannot work", () => {
       supervisor: "none",
       runningAgents: 0,
     });
+    expect(team.report?.summary).toContain("lead ended on its own: exit code 3");
     expect(agents).toMatchObject([{ name: "lead", state: "dead" }]);
   });
 

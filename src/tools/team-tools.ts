@@ -6,6 +6,9 @@ import {
   createChannelOutputSchema,
   doneInputSchema,
   doneOutputSchema,
+  finishInputSchema,
+  finishOutputSchema,
+  type Report,
   type RetireInput,
   retireInputSchema,
   retireOutputSchema,
@@ -19,6 +22,7 @@ import { answer } from "./answer.ts";
 export interface LeadActions {
   spawn(request: SpawnInput): Promise<SpawnOutput>;
   retire(request: RetireInput): Promise<void>;
+  finish(report: Report): Promise<string>;
 }
 
 export interface AgentActions {
@@ -83,6 +87,19 @@ export function addLeadTools(
     ({ name, members }) =>
       answer<typeof createChannelOutputSchema>("create_channel", () => ({
         room: board.createChannel(agent, name, members),
+      })),
+  );
+  server.registerTool(
+    "finish",
+    {
+      description:
+        "End the team with a report. Make it your last action: every agent, you included, is told to stop and ends within about 10 seconds, or when the wait is over if the team is already stopping. Call it when the tests that the spec names pass and every task in the plan is closed.",
+      inputSchema: finishInputSchema,
+      outputSchema: finishOutputSchema,
+    },
+    ({ report }) =>
+      answer<typeof finishOutputSchema>("finish", async () => ({
+        report: await actions.finish(report),
       })),
   );
 }

@@ -36,6 +36,8 @@ const configSchema = z
       .default("claude"),
     maxAgents: z.int().positive().default(8),
     maxTotal: z.int().positive().default(16),
+    stopGraceSeconds: z.number().positive().default(60),
+    idleMinutes: z.number().positive().default(30),
     allowedDomains: z.array(allowedDomainSchema).default(DEFAULT_ALLOWED_DOMAINS),
   })
   .transform((config) => ({

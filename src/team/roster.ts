@@ -5,6 +5,7 @@ import { BoardError } from "../board/board-error.ts";
 import {
   type AgentTool,
   GENERAL,
+  type Report,
   type RetireInput,
   type SpawnInput,
   type SpawnOutput,
@@ -22,14 +23,18 @@ import { writeAgentFiles } from "./agent-files.ts";
 import type { Config } from "./config.ts";
 import { type AgentActivity, isRunning, type TeamDatabase } from "./database.ts";
 import { type AgentFolder, agentFolder, type TeamFolder } from "./folder.ts";
+import { IdleWatch } from "./idle-watch.ts";
 import { LEAD } from "./lead.ts";
 import { createCatchUp } from "./prompts.ts";
 import { adviseOnLength, describeSoul, readFirstLine, toOneLine } from "./soul.ts";
+import { MINUTE_MS, waitAtMost } from "./timer.ts";
 
 const CATCH_UP_POSTS = 30;
 const LAST_TURN_MS = 10_000;
 const EVERY_AGENT_HAS: AgentTool[] = ["board"];
 const ENDING = "The team is ending, so nobody can join.";
+const STOPPING = "Stopping: commit and push what you have now, then stop";
+const FINISHED = "Finished: lead has closed the team with a report. Stop now.";
 
 export interface AgentPlan {
   name: string;
@@ -59,6 +64,7 @@ export interface RosterServices {
   server: BoardServer;
   delivery: Delivery;
   stop: AbortSignal;
+  onFinish: (report: Report) => Promise<void>;
   onError: (error: unknown) => void;
 }
 
@@ -67,10 +73,17 @@ export class Roster {
   readonly #agents = new Map<string, RunningAgent>();
   readonly #departures = new Map<string, Departure>();
   readonly #spawning = new Set<Promise<SpawnOutput>>();
+  readonly #idleWatch: IdleWatch;
+  #closed = false;
   #ending = false;
 
   constructor(services: RosterServices) {
     this.#services = services;
+    this.#idleWatch = new IdleWatch(
+      services.config.idleMinutes * MINUTE_MS,
+      () => this.#askLeadToFinish(),
+      services.onError,
+    );
   }
 
   async start(plans: AgentPlan[]): Promise<RunningAgent[]> {
@@ -84,10 +97,50 @@ export class Roster {
     return agents;
   }
 
+  async finish(): Promise<void> {
+    await this.#close(FINISHED, [LEAD]);
+    await Promise.all(
+      [...this.#agents.values()].map(({ process }) => process.finishTurn(LAST_TURN_MS)),
+    );
+  }
+
+  async wrapUp(graceMs: number): Promise<void> {
+    await this.#close(STOPPING, []);
+    const everyoneLeft = Promise.all([...this.#agents.values()].map(({ closed }) => closed));
+    await waitAtMost(graceMs, everyoneLeft, this.#services.stop);
+  }
+
   async endAll(): Promise<void> {
     this.#ending = true;
-    await Promise.allSettled(this.#spawning);
+    await this.#admitNobody();
     await Promise.all([...this.#agents.values()].map((agent) => this.#end(agent)));
+  }
+
+  async #close(notice: string, alreadyKnownTo: string[]): Promise<void> {
+    await this.#admitNobody();
+    const present = [...this.#agents.keys()].filter((name) => !this.#departures.has(name));
+    this.#announce(notice, alreadyKnownTo, present);
+  }
+
+  async #admitNobody(): Promise<void> {
+    this.#closed = true;
+    this.#idleWatch.stop();
+    await Promise.allSettled(this.#spawning);
+  }
+
+  #askLeadToFinish(): void {
+    const { board, config } = this.#services;
+    board.post({
+      author: SUPERVISOR,
+      to: [LEAD],
+      body: `Everyone has been idle for ${config.idleMinutes} minutes. Finish with a report, or post the next work.`,
+    });
+  }
+
+  async #finishAsLead(report: Report): Promise<string> {
+    const { onFinish, team } = this.#services;
+    await onFinish(report);
+    return team.reportText;
   }
 
   async #spawn({ name, soul, tools }: SpawnInput): Promise<SpawnOutput> {
@@ -167,6 +220,7 @@ export class Roster {
             asLead: {
               spawn: (request) => this.#trackSpawn(request),
               retire: (request) => this.#retire(request),
+              finish: (report) => this.#finishAsLead(report),
             },
           }
         : {}),
@@ -174,7 +228,7 @@ export class Roster {
   }
 
   #checkPlace(name: string): void {
-    if (this.#ending) {
+    if (this.#closed) {
       throw new BoardError(ENDING);
     }
     const { database, limits } = this.#services;
@@ -197,8 +251,15 @@ export class Roster {
     }
   }
 
-  #announce(body: string, alreadyKnownTo: string[]): void {
-    this.#services.board.post({ author: SUPERVISOR, room: GENERAL, body, alreadyKnownTo });
+  #announce(body: string, alreadyKnownTo: string[], to: string[] = []): void {
+    this.#services.board.post({ author: SUPERVISOR, room: GENERAL, to, body, alreadyKnownTo });
+  }
+
+  #updateTeamState(): void {
+    const state = this.#services.database.updateTeamState();
+    if (!this.#closed) {
+      this.#idleWatch.update(state === "idle");
+    }
   }
 
   #giveFirstInput({ plan, folder, process }: RunningAgent): void {
@@ -243,7 +304,7 @@ export class Roster {
       boardToken: server.admit(name, this.#actionsOf(name)),
       allowedDomains: config.allowedDomains,
     });
-    if (this.#ending) {
+    if (this.#closed) {
       throw new BoardError(ENDING);
     }
     const process = new AgentProcess(
@@ -274,7 +335,7 @@ export class Roster {
     if (stopped || this.#ending) {
       return;
     }
-    database.updateTeamState();
+    this.#updateTeamState();
     const { why, knownTo } =
       departure === undefined || crashed ? { why: `dead: ${cause}`, knownTo: [] } : departure;
     this.#announce(`left: ${name} (${toOneLine(why)})`, knownTo);
@@ -289,7 +350,10 @@ export class Roster {
     const { database, onError } = this.#services;
     try {
       database.setAgentActivity(name, activity);
-      database.updateTeamState();
+      if (activity.currentTool !== null) {
+        this.#idleWatch.noteWork();
+      }
+      this.#updateTeamState();
     } catch (error) {
       onError(error);
     }

@@ -38,7 +38,7 @@ ${readSpec(team)}
 
 ${describeFolders(team, folder)}
 
-Your first task: turn the spec into the task list ${team.plan}. For each task, write the number of its spec item, its owner, its state, and the reading you chose where the spec is unclear. Then decide which agents the plan needs, if any, and spawn them. Then work through the list with them.
+Your first task: turn the spec into the plan ${team.plan}, in the form that your rules give. Then decide which agents the plan needs, if any, and spawn them. Then work through the list with them.
 `;
 }
 
