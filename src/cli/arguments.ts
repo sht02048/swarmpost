@@ -1,8 +1,9 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { basename, extname } from "node:path";
 import { parseArgs, type ParseArgsOptionsConfig } from "node:util";
 
 import { postBodySchema, type TeamLimits, teamNameSchema } from "../contract/index.ts";
+import { nameTeamBranch, type Repository } from "../hub/repository.ts";
 import type { Config } from "../team/config.ts";
 import type { NewTeam } from "../team/folder.ts";
 import { LEAD } from "../team/lead.ts";
@@ -20,12 +21,16 @@ const TEAM_OPTIONS = {
   "max-agents": { type: "string" },
   "max-total": { type: "string" },
   hours: { type: "string" },
+  repo: { type: "string" },
+  base: { type: "string" },
 } as const;
 
-const TEAM_ONLY_OPTIONS = ["ref", "max-agents", "max-total", "hours"] as const;
+const TEAM_ONLY_OPTIONS = ["ref", "max-agents", "max-total", "hours", "repo", "base"] as const;
 
 const FALLBACK_NAME = "team";
 const DERIVED_NAME_LENGTH = 50;
+const REMOTE_ADDRESS = /^(?:[a-z][a-z+]*:\/\/|[^\s/:-][^\s/:]*:)\S/i;
+const LOGIN_IN_ADDRESS = /^https?:\/\/[^/]*@/i;
 
 function parse<T extends ParseArgsOptionsConfig>(args: string[], options: T) {
   try {
@@ -106,12 +111,38 @@ function deriveName(specPath: string): string {
   return slug === "" ? FALLBACK_NAME : slug;
 }
 
+function findRepository(repo: string): string {
+  if (LOGIN_IN_ADDRESS.test(repo)) {
+    throw new UsageError(
+      "--repo must not contain a login or token. Git uses the login that you have set up.",
+    );
+  }
+  if (existsSync(repo)) {
+    return realpathSync(repo);
+  }
+  if (!REMOTE_ADDRESS.test(repo)) {
+    throw new UsageError(`--repo ${repo} is neither a folder nor the address of a repository.`);
+  }
+  return repo;
+}
+
+function readRepository(team: string, { repo, base }: TeamOptions): Repository | null {
+  if (repo === undefined && base === undefined) {
+    return null;
+  }
+  if (!repo || !base) {
+    throw new UsageError("Give --repo and --base together, or neither.");
+  }
+  return { address: findRepository(repo), baseBranch: base, teamBranch: nameTeamBranch(team) };
+}
+
 function readNewTeam(name: string, specPath: string, values: TeamOptions, config: Config): NewTeam {
   return {
     name: checkNewName(name),
     spec: readSpecFile(specPath),
     ref: values.ref ?? null,
     limits: readLimits(values, config),
+    repository: readRepository(name, values),
   };
 }
 

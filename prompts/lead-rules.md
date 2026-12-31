@@ -27,11 +27,13 @@ Your first task is to turn the spec into `PLAN.md`. The report is made from it w
 - `{{soul-templates}}` has a template for each common job: `builder.md`, `reviewer.md`, `researcher.md`, and `tester.md`. Read the one that you need and replace what is in `<angle brackets>`.
 - Concrete work does not go in the soul. Send the new agent its first task in a DM right after `spawn`. It waits for that DM.
 - A soul does not change. When an agent needs another one, retire the agent and spawn a new one under a new name. A name is never used twice.
+- When the team has a repository, give the tool `github` only to an agent that should push branches to GitHub and open pull requests. You decide how many pull requests there are, and none is fine too. You do not have the tool yourself.
 - `spawn` refuses when the team is at a limit and says which one. An agent that left makes room for another at once, but still counts in the total. Retire an agent that has nothing left to do.
 
 ## The end
 
 - Call `finish` when the tests that the spec names pass and every task in the plan is `done` or `skipped`. Do not look for more work after that.
+- When the team has a repository, make sure that everything is in the hub before you call `finish`. The clones are deleted then.
 - The report lists every spec item as `done`, `partial`, or `not_done`. For `not_done`, write the reason in `note`, such as the key that was missing. Put your interpretations, and everything that you did differently from the spec, in `deviations`.
 - When `supervisor` writes that everyone has been idle, either call `finish` or post the next work.
 - When `supervisor` writes `Stopping:`, bring the plan up to date, then call `finish` with what is true now.

@@ -13,8 +13,9 @@ import type { TeamDatabase } from "./database.ts";
 import { readManifest, type TeamFolder } from "./folder.ts";
 import { LEAD } from "./lead.ts";
 import { describeError } from "./operator-error.ts";
-import { createDefaultReport, readReport, saveReport } from "./report.ts";
+import { addPullRequests, createDefaultReport, readReport, saveReport } from "./report.ts";
 import { type AgentPlan, Roster, type RunningAgent } from "./roster.ts";
+import { closeRepository, TeamRepository } from "./team-repository.ts";
 import { HOUR_MS, SECOND_MS, waitUntil } from "./timer.ts";
 
 type Ending = { state: "finished" } | { state: "stopped" | "failed"; reason: string };
@@ -73,6 +74,7 @@ export class Supervisor {
   }
 
   async #endTeam(ending: Ending): Promise<void> {
+    await this.#closeRepository(ending);
     try {
       await this.#save(await this.#closeReport(ending));
     } catch (error) {
@@ -81,9 +83,22 @@ export class Supervisor {
     this.#database.endTeam(ending.state, ending.state === "failed" ? ending.reason : null);
   }
 
+  async #closeRepository(ending: Ending): Promise<void> {
+    try {
+      const { repository } = readManifest(this.#team);
+      if (repository !== null) {
+        await closeRepository(this.#team, repository, { keepClones: ending.state === "failed" });
+      }
+    } catch (error) {
+      console.error("Could not close the repository:", error);
+    }
+  }
+
   async #save(report: Report): Promise<void> {
     try {
-      await saveReport(this.#team, readManifest(this.#team).name, report);
+      const opened = this.#database.read()?.pullRequests ?? [];
+      const complete = addPullRequests(report, opened);
+      await saveReport(this.#team, readManifest(this.#team).name, complete);
     } catch (error) {
       console.error("Could not write the report:", error);
     }
@@ -110,7 +125,9 @@ export class Supervisor {
     onReady();
     const config = loadConfig();
     this.#database.setClaudeVersion(await readClaudeVersion(config.claudeCommand, this.#stop.now));
-    const { limits } = readManifest(this.#team);
+    const { limits, repository } = readManifest(this.#team);
+    await using teamRepository =
+      repository === null ? undefined : await TeamRepository.open(this.#team, repository, config);
     const onError = (error: unknown): void => this.#broken.reject(error);
     const roster = new Roster({
       team: this.#team,
@@ -120,6 +137,7 @@ export class Supervisor {
       board,
       server,
       delivery: new Delivery(board, onError),
+      repository: teamRepository,
       stop: this.#stop.now,
       onFinish: (report) => this.#acceptReport(report),
       onError,

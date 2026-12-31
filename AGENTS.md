@@ -11,6 +11,7 @@ Each module is a folder in `src`. Create the folder with the first code that bel
 - `team`: the config file, the team folder and database, the supervisor, state transitions, agent limits, the time limit, and the report.
 - `runner`: one agent as one long-lived `claude -p` process: its arguments, environment, events, and restarts.
 - `board`: the team's SQLite file: rooms, posts, and the seq.
+- `hub`: the team's git repository: its creation, the check of every push, the socket that agents reach it by, and the copy to GitHub.
 - `tools`: the board MCP server and its tokens, and the tools that the supervisor runs for agents outside the sandbox (`github`, `browser`, `local-ports`).
 - `delivery`: what goes into an agent's stdin: headers, escaping, the delivery cursor, and the input log.
 - `sandbox`: the Claude Code settings generated for each agent (file access, network allow list, and denied commands) and the environment variables that it gets.

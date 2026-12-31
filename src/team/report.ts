@@ -67,6 +67,10 @@ export async function createDefaultReport(
   };
 }
 
+export function addPullRequests(report: Report, opened: string[]): Report {
+  return { ...report, prs: [...new Set([...report.prs, ...opened])] };
+}
+
 async function replaceFile(path: string, text: string): Promise<void> {
   const draft = `${path}.draft`;
   await writeFile(draft, text, { mode: 0o600 });

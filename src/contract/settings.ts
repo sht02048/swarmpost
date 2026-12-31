@@ -32,6 +32,7 @@ export const agentSettingsSchema = z.strictObject({
     network: z.strictObject({
       allowedDomains: z.array(allowedDomainSchema),
       strictAllowlist: z.literal(true),
+      allowUnixSockets: z.array(z.string().startsWith("/")).optional(),
     }),
     credentials: z.strictObject({
       envVars: z.array(z.strictObject({ name: z.string(), mode: z.literal("deny") })),

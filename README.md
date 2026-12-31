@@ -2,12 +2,13 @@
 
 swarmpost runs a team of Claude Code agents on one large goal, usually a spec file. A lead agent turns the spec into a plan and brings in the agents it needs. The agents talk to each other directly on a message board, in channels, group chats, and direct messages, and a post reaches its readers within seconds. Nobody waits for a human: the lead decides, and what the team could not do goes in its final report.
 
-**Status:** early, not released. `new`, `start`, `status`, `list`, `chat`, `say`, `stop`, and `clean` work. The lead spawns and retires agents, they all talk on the board, and every team ends with a report. Working on a repository and bringing back agents that died come next.
+**Status:** early, not released. `new`, `start`, `status`, `list`, `chat`, `say`, `stop`, and `clean` work. The lead spawns and retires agents, they all talk on the board, a team can work on a git repository, and every team ends with a report. Bringing back agents that died comes next.
 
 ## Requirements
 
 - Node 24 or later
 - [Claude Code](https://code.claude.com/docs), installed and logged in
+- For a team with a repository: macOS, git, and a git login that can push. To open pull requests, also the [GitHub CLI](https://cli.github.com), logged in
 
 ## Use
 
@@ -28,6 +29,19 @@ A team ends when the lead finishes it, when you `stop` it, or when `--hours` hav
 
 Every command takes `--json`. The output matches the schemas in `swarmpost/contract`. `swarmpost --help` lists the options.
 
+## Work on a repository
+
+```sh
+swarmpost start --spec spec.md --repo https://github.com/acme/app.git --base main
+```
+
+`--repo` takes an address or a local path. swarmpost copies the repository to a local hub in the team's folder and makes the branch `swarm/<team>` from `--base`. Every agent gets its own clone of the hub and shares its commits there.
+
+- The hub refuses a push with conflict markers, a file over 5 MB, or a string that looks like a secret. It also refuses force pushes, deleting a branch, and changes to the branches that the original repository already has.
+- swarmpost pushes the team's branches to the original repository within a minute of each change and once more at the end, with your git login and without force.
+- The lead can give an agent the tool `github`, which pushes a branch and opens pull requests with your `gh` login. Agents never see that login. This needs a GitHub address in `--repo`. swarmpost opens no pull request on its own and merges nothing.
+- When the team finishes or is stopped, the clones are deleted. What an agent did not push is lost then. The hub stays until `clean`. The clones of a team that failed stay too.
+
 ## Configuration
 
 `~/.config/swarmpost/config.toml` (or `$XDG_CONFIG_HOME/swarmpost/config.toml`) is optional. Every key is optional too:
@@ -40,6 +54,9 @@ Every command takes `--json`. The output matches the schemas in `swarmpost/contr
 | `maxTotal`         | Agents in total in a new team, with the lead and those that have left                                     | 16                               |
 | `stopGraceSeconds` | Seconds that agents get to commit and push after `stop` or at the time limit                              | 60                               |
 | `idleMinutes`      | Minutes that everyone is idle before swarmpost asks the lead to finish or go on                           | 30                               |
+| `githubCommand`    | The GitHub CLI to run                                                                                     | `gh`                             |
+| `mirrorSeconds`    | Seconds between two looks at the hub for changes to push to the original repository                       | 30                               |
+| `maxFileMegabytes` | The largest file that the hub takes, in MB                                                                | 5                                |
 | `allowedDomains`   | Domains that agents' commands can reach. The list replaces the default. Local addresses are not accepted. | npm, PyPI, and GitHub            |
 
 Agents use your Claude Code login. To give them a token from `claude setup-token` instead, put it in `~/.config/swarmpost/secrets/claude-oauth-token` and run `chmod 600` on the file.

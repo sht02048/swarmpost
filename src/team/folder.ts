@@ -1,6 +1,8 @@
 import {
   chmodSync,
+  existsSync,
   mkdirSync,
+  mkdtempSync,
   readdirSync,
   readFileSync,
   realpathSync,
@@ -12,12 +14,16 @@ import { join } from "node:path";
 import { z } from "zod";
 
 import { teamLimitsSchema, type TeamLimits, teamNameSchema } from "../contract/index.ts";
+import { type Repository, repositorySchema } from "../hub/repository.ts";
 import { hasErrorCode, OperatorError } from "./operator-error.ts";
+
+const DRAFT_PREFIX = ".draft-";
 
 const manifestSchema = z.object({
   name: teamNameSchema,
   ref: z.string().nullable(),
   limits: teamLimitsSchema,
+  repository: repositorySchema.nullable().default(null),
   createdAt: z.iso.datetime(),
 });
 
@@ -32,6 +38,8 @@ export interface TeamFolder {
   shared: string;
   plan: string;
   attachments: string;
+  hub: string;
+  agents: string;
   logs: string;
   supervisorLog: string;
   state: string;
@@ -55,6 +63,7 @@ export interface NewTeam {
   spec: string;
   ref: string | null;
   limits: TeamLimits;
+  repository: Repository | null;
 }
 
 export function openTeamFolder(root: string): TeamFolder {
@@ -70,6 +79,8 @@ export function openTeamFolder(root: string): TeamFolder {
     shared,
     plan: join(shared, "PLAN.md"),
     attachments: join(shared, "attachments"),
+    hub: join(root, "hub.git"),
+    agents: join(root, "agents"),
     logs,
     supervisorLog: join(logs, "supervisor.log"),
     state,
@@ -80,7 +91,7 @@ export function openTeamFolder(root: string): TeamFolder {
 }
 
 export function agentFolder(team: TeamFolder, agent: string): AgentFolder {
-  const own = join(team.root, "agents", agent);
+  const own = join(team.agents, agent);
   const generated = join(team.state, "agents", agent);
   return {
     work: join(own, "work"),
@@ -93,7 +104,22 @@ export function agentFolder(team: TeamFolder, agent: string): AgentFolder {
   };
 }
 
-export function createTeamFolder(teamsDir: string, team: NewTeam): TeamFolder {
+export function reserveDraftFolder(teamsDir: string): string {
+  mkdirSync(teamsDir, { recursive: true, mode: 0o700 });
+  return mkdtempSync(join(realpathSync(teamsDir), DRAFT_PREFIX));
+}
+
+export function checkNameIsFree(teamsDir: string, name: string): void {
+  if (existsSync(join(teamsDir, name))) {
+    throw new OperatorError(`Team ${name} already exists.`);
+  }
+}
+
+export function createTeamFolder(
+  teamsDir: string,
+  team: NewTeam,
+  hubDraft: string | undefined,
+): void {
   mkdirSync(teamsDir, { recursive: true, mode: 0o700 });
   const folder = openTeamFolder(join(realpathSync(teamsDir), team.name));
   try {
@@ -108,12 +134,16 @@ export function createTeamFolder(teamsDir: string, team: NewTeam): TeamFolder {
     for (const directory of [folder.attachments, folder.logs, folder.state]) {
       mkdirSync(directory, { recursive: true, mode: 0o700 });
     }
+    if (hubDraft !== undefined) {
+      renameSync(hubDraft, folder.hub);
+    }
     writeFileSync(folder.spec, team.spec);
     chmodSync(folder.spec, 0o444);
     const manifest: TeamManifest = {
       name: team.name,
       ref: team.ref,
       limits: team.limits,
+      repository: team.repository,
       createdAt: new Date().toISOString(),
     };
     const draft = `${folder.manifest}.draft`;
@@ -123,7 +153,6 @@ export function createTeamFolder(teamsDir: string, team: NewTeam): TeamFolder {
     rmSync(folder.root, { recursive: true, force: true });
     throw error;
   }
-  return folder;
 }
 
 export function listTeamNames(teamsDir: string): string[] {
