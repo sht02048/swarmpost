@@ -19,6 +19,14 @@ const DEFAULT_ALLOWED_DOMAINS = [
   "release-assets.githubusercontent.com",
 ];
 
+const commandSchema = z
+  .string()
+  .min(1)
+  .transform(expandHome)
+  .refine((command) => isAbsolute(command) || !command.includes("/"), {
+    message: "must be a command name, an absolute path, or start with ~/",
+  });
+
 const configSchema = z
   .strictObject({
     teamsDir: z
@@ -26,18 +34,14 @@ const configSchema = z
       .transform(expandHome)
       .refine(isAbsolute, { message: "must be an absolute path or start with ~/" })
       .optional(),
-    claudeCommand: z
-      .string()
-      .min(1)
-      .transform(expandHome)
-      .refine((command) => isAbsolute(command) || !command.includes("/"), {
-        message: "must be a command name, an absolute path, or start with ~/",
-      })
-      .default("claude"),
+    claudeCommand: commandSchema.default("claude"),
+    githubCommand: commandSchema.default("gh"),
     maxAgents: z.int().positive().default(8),
     maxTotal: z.int().positive().default(16),
     stopGraceSeconds: z.number().positive().default(60),
     idleMinutes: z.number().positive().default(30),
+    mirrorSeconds: z.number().positive().default(30),
+    maxFileMegabytes: z.number().positive().default(5),
     allowedDomains: z.array(allowedDomainSchema).default(DEFAULT_ALLOWED_DOMAINS),
   })
   .transform((config) => ({

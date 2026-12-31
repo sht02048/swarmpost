@@ -30,8 +30,11 @@ export const soulSchema = z
     }
   });
 
-/** A tool that lead can name when it spawns an agent. Every agent has `board`. */
-export const agentToolSchema = z.enum(["board"]);
+/**
+ * A tool that lead can name when it spawns an agent. Every agent has `board`. `github` gives the
+ * tools `push` and `open_pr`, in a team with a repository.
+ */
+export const agentToolSchema = z.enum(["board", "github"]);
 
 /** A tool that lead can name when it spawns an agent. */
 export type AgentTool = z.infer<typeof agentToolSchema>;
@@ -45,7 +48,9 @@ export const spawnInputSchema = z.object({
   tools: z
     .array(agentToolSchema)
     .default([])
-    .describe("Tools besides the board tools, which every agent has"),
+    .describe(
+      "Tools besides the board tools, which every agent has. github: push branches to GitHub and open pull requests",
+    ),
 });
 
 /** Input of the board tool `spawn`. */

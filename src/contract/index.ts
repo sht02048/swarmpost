@@ -5,6 +5,7 @@ import { protocol } from "./protocol.ts";
 export { protocol } from "./protocol.ts";
 export * from "./agents.ts";
 export * from "./board.ts";
+export * from "./github.ts";
 export * from "./settings.ts";
 export * from "./team.ts";
 

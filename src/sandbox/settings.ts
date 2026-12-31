@@ -27,6 +27,7 @@ export interface SandboxPaths {
   writableDirectories: string[];
   writableFiles: string[];
   privateDirectories: string[];
+  sockets: string[];
   teamRoot: string;
 }
 
@@ -70,7 +71,11 @@ export function createAgentSettings(paths: SandboxPaths, allowedDomains: string[
         allowWrite: [...paths.writableDirectories, ...paths.writableFiles],
         denyRead: [...unreadableDirectories, ...unreadableFiles],
       },
-      network: { allowedDomains, strictAllowlist: true },
+      network: {
+        allowedDomains,
+        strictAllowlist: true,
+        ...(paths.sockets.length === 0 ? {} : { allowUnixSockets: paths.sockets }),
+      },
       credentials: {
         envVars: CREDENTIAL_VARIABLES.map((name) => ({ name, mode: "deny" })),
       },

@@ -3,6 +3,7 @@ import { fileURLToPath } from "node:url";
 
 import type { PlacedPost } from "../board/board.ts";
 import { describePost, maskHumanHeader } from "../delivery/format.ts";
+import type { Repository } from "../hub/repository.ts";
 import { type AgentFolder, readSpec, type TeamFolder } from "./folder.ts";
 import { LEAD } from "./lead.ts";
 import { describeSoul } from "./soul.ts";
@@ -13,9 +14,20 @@ const SOUL_TEMPLATES = fileURLToPath(new URL("souls", PROMPTS));
 export const readPrompt = (name: string): string =>
   readFileSync(new URL(`${name}.md`, PROMPTS), "utf8").trim();
 
-export function createSystemPrompt(name: string, soul: string): string {
+function describeRepository({ baseBranch, teamBranch }: Repository): string {
+  return readPrompt("repository-rules")
+    .replaceAll("{{base-branch}}", () => baseBranch)
+    .replaceAll("{{team-branch}}", () => teamBranch);
+}
+
+export function createSystemPrompt(
+  name: string,
+  soul: string,
+  repository: Repository | null,
+): string {
   const rules = [
     readPrompt("common-rules"),
+    ...(repository === null ? [] : [describeRepository(repository)]),
     ...(name === LEAD
       ? [readPrompt("lead-rules").replaceAll("{{soul-templates}}", () => SOUL_TEMPLATES)]
       : []),

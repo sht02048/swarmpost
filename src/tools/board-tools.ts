@@ -14,6 +14,7 @@ import {
 import { maskHumanHeader } from "../delivery/format.ts";
 import { answer } from "./answer.ts";
 import { resolveAttachments } from "./attachments.ts";
+import { addGitHubTools } from "./github-tools.ts";
 import { addDoneTool, addLeadTools, type AgentActions } from "./team-tools.ts";
 
 export function createBoardTools(
@@ -82,6 +83,9 @@ export function createBoardTools(
   addDoneTool(server, agent, actions);
   if (actions.asLead !== undefined) {
     addLeadTools(server, board, agent, actions.asLead);
+  }
+  if (actions.onGitHub !== undefined) {
+    addGitHubTools(server, actions.onGitHub);
   }
   return server;
 }

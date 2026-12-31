@@ -134,11 +134,14 @@ export const statusOutputSchema = z.object({
     limits: teamLimitsSchema,
     runningAgents: z.int().nonnegative().describe("Agents working or idle, with the lead"),
     totalAgents: z.int().nonnegative(),
-    repo: z.string().optional(),
+    repo: z.string().optional().describe("Address or path of the original repository"),
     baseBranch: z.string().optional(),
     teamBranch: z.string().optional(),
     lastSeq: z.int().nonnegative().optional(),
-    openPrs: z.array(z.string()).optional(),
+    openPrs: z
+      .array(z.string())
+      .optional()
+      .describe("Links of the pull requests that the team opened. Absent without a repository"),
     report: reportSchema.optional(),
   }),
   agents: z.array(agentStatusSchema),

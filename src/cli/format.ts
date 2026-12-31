@@ -53,6 +53,13 @@ export function formatStatus({ team, agents }: StatusOutput): string {
     ["Claude", team.claudeVersion ?? NONE],
     ["Limits", `${maxAgents} at once besides lead, ${maxTotal} in total, ${hours ?? "no"} hours`],
     ["Agents", `${team.runningAgents} running, ${team.totalAgents} in total`],
+    ...(team.repo === undefined
+      ? []
+      : [
+          ["Repository", clean(team.repo)],
+          ["Branches", `${team.teamBranch ?? NONE}, from ${team.baseBranch ?? NONE}`],
+          ["Pull requests", clean(team.openPrs?.join(", ") ?? "") || NONE],
+        ]),
     ["Last post", String(team.lastSeq ?? NONE)],
   ];
   const header = ["AGENT", "STATE", "TOOL", "LAST ACTIVITY", "COST", "TOKENS", "TOOLS", "SOUL"];

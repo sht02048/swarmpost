@@ -37,10 +37,18 @@ const SCHEMA = `
     cache_read_tokens INTEGER NOT NULL DEFAULT 0,
     cache_creation_tokens INTEGER NOT NULL DEFAULT 0
   ) STRICT;
+  CREATE TABLE IF NOT EXISTS pull_requests (
+    url TEXT PRIMARY KEY,
+    branch TEXT NOT NULL,
+    agent TEXT NOT NULL,
+    opened_at TEXT NOT NULL
+  ) STRICT;
   COMMIT;
 `;
 
 const stateRowSchema = z.object({ state: teamStateSchema });
+
+const pullRequestRowSchema = z.object({ url: z.string() });
 
 const teamRowSchema = z
   .object({
@@ -116,11 +124,26 @@ export interface AgentActivity {
 export interface TeamSnapshot {
   team: TeamRecord;
   agents: AgentRecord[];
+  pullRequests: string[];
+}
+
+function hasTable(database: DatabaseSync, name: string): boolean {
+  return database.prepare("SELECT 1 FROM sqlite_schema WHERE name = ?").get(name) !== undefined;
+}
+
+function readPullRequests(database: DatabaseSync): string[] {
+  if (!hasTable(database, "pull_requests")) {
+    return [];
+  }
+  const rows = database.prepare("SELECT url FROM pull_requests ORDER BY rowid").all();
+  return z
+    .array(pullRequestRowSchema)
+    .parse(rows)
+    .map(({ url }) => url);
 }
 
 function readSnapshot(database: DatabaseSync): TeamSnapshot | undefined {
-  const created = database.prepare("SELECT 1 FROM sqlite_schema WHERE name = 'team'").get();
-  if (created === undefined) {
+  if (!hasTable(database, "team")) {
     return undefined;
   }
   const team = database.prepare("SELECT * FROM team").get();
@@ -131,6 +154,7 @@ function readSnapshot(database: DatabaseSync): TeamSnapshot | undefined {
         agents: z
           .array(agentRowSchema)
           .parse(database.prepare("SELECT * FROM agents ORDER BY rowid").all()),
+        pullRequests: readPullRequests(database),
       };
 }
 
@@ -196,6 +220,14 @@ export class TeamDatabase implements Disposable {
          VALUES (?, ?, ?, ?, 'working')`,
       )
       .run(agent.name, agent.sessionId, agent.soulFirstLine, JSON.stringify(agent.tools));
+  }
+
+  addPullRequest(url: string, branch: string, agent: string): void {
+    this.#database
+      .prepare(
+        "INSERT OR IGNORE INTO pull_requests (url, branch, agent, opened_at) VALUES (?, ?, ?, ?)",
+      )
+      .run(url, branch, agent, new Date().toISOString());
   }
 
   removeAgent(name: string): void {

@@ -1,3 +1,5 @@
+import { rm } from "node:fs/promises";
+import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 
 import { readBoard, readLastSeq } from "../board/tables.ts";
@@ -10,19 +12,23 @@ import type {
   TeamState,
 } from "../contract/index.ts";
 import { protocol } from "../contract/index.ts";
+import { createHub } from "../hub/repository.ts";
 import { type SayRequest, sendAsHuman } from "../tools/operator-access.ts";
 import { isRunning, readTeamDatabase, type TeamSnapshot } from "./database.ts";
 import {
+  checkNameIsFree,
   createTeamFolder,
   deleteTeamFolder,
   findTeamFolder,
   listTeamNames,
   type NewTeam,
   readManifest,
+  reserveDraftFolder,
   type TeamFolder,
 } from "./folder.ts";
 import { hasErrorCode, OperatorError } from "./operator-error.ts";
 import { readReport } from "./report.ts";
+import { CLOSE_REPOSITORY_MS } from "./team-repository.ts";
 import { launchSupervisor, WRAP_UP_SIGNAL } from "./supervisor-launch.ts";
 import { isSupervisorLockHeld } from "./supervisor-lock.ts";
 
@@ -67,8 +73,20 @@ function readTeam(team: TeamFolder): TeamView {
   return { snapshot, supervisor: running ? "running" : "missing" };
 }
 
-export function createTeam(teamsDir: string, team: NewTeam): void {
-  createTeamFolder(teamsDir, team);
+export async function createTeam(teamsDir: string, team: NewTeam): Promise<void> {
+  if (team.repository === null) {
+    createTeamFolder(teamsDir, team, undefined);
+    return;
+  }
+  checkNameIsFree(teamsDir, team.name);
+  const draft = reserveDraftFolder(teamsDir);
+  try {
+    const hub = join(draft, "hub.git");
+    await createHub(hub, team.repository);
+    createTeamFolder(teamsDir, team, hub);
+  } finally {
+    await rm(draft, { recursive: true, force: true });
+  }
 }
 
 export function pickTeamName(teamsDir: string, wanted: string): string {
@@ -105,6 +123,7 @@ export function readStatus(teamsDir: string, name: string): StatusOutput {
   const agents = snapshot?.agents ?? [];
   const lastSeq = readLastSeq(team.database);
   const report = readReport(team);
+  const { repository } = manifest;
   return {
     protocol,
     team: {
@@ -120,6 +139,14 @@ export function readStatus(teamsDir: string, name: string): StatusOutput {
       limits: manifest.limits,
       runningAgents: agents.filter(isRunning).length,
       totalAgents: agents.length,
+      ...(repository === null
+        ? {}
+        : {
+            repo: repository.address,
+            baseBranch: repository.baseBranch,
+            teamBranch: repository.teamBranch,
+            openPrs: snapshot?.pullRequests ?? [],
+          }),
       ...(lastSeq === undefined ? {} : { lastSeq }),
       ...(report === undefined ? {} : { report }),
     },
@@ -246,7 +273,8 @@ export async function stopTeam(
   } else {
     await launchSupervisor(team, "end-orphans");
   }
-  await waitUntilSupervisorEnds(team, name, STOP_TIMEOUT_MS + (wrapUp?.graceMs ?? 0));
+  const closeMs = readManifest(team).repository === null ? 0 : CLOSE_REPOSITORY_MS;
+  await waitUntilSupervisorEnds(team, name, STOP_TIMEOUT_MS + closeMs + (wrapUp?.graceMs ?? 0));
   const state = readTeamDatabase(team.database)?.team.state;
   if (state === undefined || !hasEnded(state)) {
     throw new OperatorError(

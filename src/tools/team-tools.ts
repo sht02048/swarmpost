@@ -18,6 +18,7 @@ import {
   spawnOutputSchema,
 } from "../contract/index.ts";
 import { answer } from "./answer.ts";
+import type { GitHubActions } from "./github-tools.ts";
 
 export interface LeadActions {
   spawn(request: SpawnInput): Promise<SpawnOutput>;
@@ -28,6 +29,7 @@ export interface LeadActions {
 export interface AgentActions {
   leave(summary: string): void;
   asLead?: LeadActions;
+  onGitHub?: GitHubActions;
 }
 
 export function addDoneTool(server: McpServer, agent: string, actions: AgentActions): void {

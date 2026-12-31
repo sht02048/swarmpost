@@ -82,6 +82,17 @@ retire (lead), done (any other agent, after its turn ends), or a crash
 
 An agent that is retired or done is off the board at once, so posts to it are refused, and it is `gone` when its process has ended. Lead gets no notice of what it did itself. An agent that crashed is `dead` and stays in its rooms.
 
+With a repository, a commit takes this way:
+
+```text
+git push origin <branch> (agent, in its sandbox)
+└── hub-client-main: connects git to the hub's socket
+    └── HubServer (supervisor): git daemon → pre-receive-main checks every new commit → hub.git
+        └── GitHub (supervisor): sees the change → git push to the original repository, no force
+```
+
+`push` and `open_pr` of the `github` tool go through the same `GitHub` object, one job at a time. It never touches the base branch, and the hub refuses every branch in `refs/upstream/`, where it keeps the branches of the original repository.
+
 A team ends this way:
 
 ```text
@@ -89,10 +100,10 @@ finish (lead, /mcp)      → "Finished: …" in #general, up to 10 seconds for t
 stop (SIGUSR2), --hours  → "Stopping: …" in #general, up to stopGraceSeconds              → stopped
 stop --now (SIGTERM)     → no notice                                                      → stopped
 lead ends on its own, or the supervisor cannot go on                                      → failed
-└── Supervisor: end every process → write the report → set the final state
+└── Supervisor: end every process → copy the hub to GitHub, delete the clones → write the report → set the final state
 ```
 
-The report is the one that lead gave to `finish`, which is saved at once so that it survives a killed supervisor. Without it, `report.ts` makes one from `PLAN.md`, the last posts, and the last activity of each agent. `plan.ts` reads the form of `PLAN.md` that `prompts/lead-rules.md` gives, so change them together.
+The report is the one that lead gave to `finish`, which is saved at once so that it survives a killed supervisor. Pull requests that agents opened are added to it. Without it, `report.ts` makes one from `PLAN.md`, the last posts, and the last activity of each agent. `plan.ts` reads the form of `PLAN.md` that `prompts/lead-rules.md` gives, so change them together.
 
 When every agent has been idle for `idleMinutes`, `IdleWatch` lets `supervisor` ask lead once, by DM. It asks again only after an agent has used a tool since the last question.
 
@@ -107,7 +118,8 @@ A team folder has these parts:
 | `team.json`, `spec.md`     | What `new` was given. They do not change                                                                                     |
 | `report.json`, `report.md` | What the team leaves at its end                                                                                              |
 | `shared`                   | `PLAN.md`, which only the lead can write, and `attachments`, which every agent can write                                     |
-| `agents/<name>`            | The agent's work folder and temp folder                                                                                      |
+| `agents/<name>`            | The agent's work folder, which is its clone in a team with a repository, and its temp folder                                 |
+| `hub.git`                  | The hub of a team with a repository. Agents reach it only by its socket                                                      |
 | `logs`                     | The supervisor's log, and each agent's exact input and stderr. Agents cannot read it, because an input can be a private post |
 | `state`                    | The team database with the board, the lock, the board tokens, and the generated agent files. Agents cannot read it           |
 
@@ -117,7 +129,7 @@ The supervisor looks at the process tree of each agent every 2 seconds. When an 
 
 ## The fake `claude`
 
-`test/fake-claude.ts` speaks stream-json. It plays a scenario, one list of steps for each user message, and records its arguments, the names of its environment variables, and its stdin. The step `board` calls a board tool with the address and token of its MCP config. To teach it something new, add a step to `test/fake-claude-format.ts`. `test/operator.ts` gives each test its own home folder and puts the fake on `PATH` as `claude`. `startCrew` starts a team with more agents than the lead, through `test/crew-supervisor.ts`, without the notices that `spawn` posts.
+`test/fake-claude.ts` speaks stream-json. It plays a scenario, one list of steps for each user message, and records its arguments, the names of its environment variables, and its stdin. The step `board` calls a board tool with the address and token of its MCP config. To teach it something new, add a step to `test/fake-claude-format.ts`. `test/operator.ts` gives each test its own home folder and puts the fake on `PATH` as `claude`. `startCrew` starts a team with more agents than the lead, through `test/crew-supervisor.ts`, without the notices that `spawn` posts. `test/repository.ts` makes a local original repository and runs real git in an agent's clone. Tests do not run the sandbox.
 
 ## Skills
 

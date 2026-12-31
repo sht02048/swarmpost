@@ -45,10 +45,10 @@ function printTeam(json: boolean, name: string, state: TeamState, text: string):
   print(json, output, text);
 }
 
-function runNew(args: string[]): void {
+async function runNew(args: string[]): Promise<void> {
   const config = loadConfig();
   const { json, team } = parseNew(args, config);
-  createTeam(config.teamsDir, team);
+  await createTeam(config.teamsDir, team);
   printTeam(json, team.name, "starting", `Created team ${team.name}.`);
 }
 
@@ -56,7 +56,7 @@ async function runStart(args: string[]): Promise<void> {
   const config = loadConfig();
   const { json, name, newTeam } = parseStart(args, config);
   if (newTeam !== undefined) {
-    createTeam(config.teamsDir, newTeam);
+    await createTeam(config.teamsDir, newTeam);
   }
   const state = await startTeam(config.teamsDir, name);
   printTeam(json, name, state, `Started team ${name}. See it with: swarmpost status ${name}`);
@@ -110,7 +110,8 @@ function runClean(args: string[]): void {
   print(json, output, `Deleted team ${name}.`);
 }
 
-const TEAM_OPTIONS = "[--ref <text>] [--max-agents <n>] [--max-total <n>] [--hours <h>]";
+const TEAM_OPTIONS =
+  "[--repo <address or path> --base <branch>] [--ref <text>] [--max-agents <n>] [--max-total <n>] [--hours <h>]";
 
 export const COMMANDS = new Map<string, Command>([
   [
