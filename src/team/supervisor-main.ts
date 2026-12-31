@@ -1,4 +1,4 @@
-import { planLead } from "./lead.ts";
+import { planLead } from "./lead-plan.ts";
 import { supervise } from "./supervise.ts";
 import { supervisorModeSchema } from "./supervisor-launch.ts";
 

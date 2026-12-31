@@ -10,6 +10,7 @@ import { AccessTokens } from "./access-tokens.ts";
 import { createBoardTools } from "./board-tools.ts";
 import { McpSessions } from "./mcp-sessions.ts";
 import { type OperatorAccess, SAY_PATH, sayRequestSchema } from "./operator-access.ts";
+import type { AgentActions } from "./team-tools.ts";
 
 const HOST = "127.0.0.1";
 const MCP_PATH = "/mcp";
@@ -33,13 +34,16 @@ function readSessionId(request: IncomingMessage): string | undefined {
 export class BoardServer implements AsyncDisposable {
   readonly #board: Board;
   readonly #tokens = new AccessTokens();
+  readonly #actions = new Map<string, AgentActions>();
   readonly #sessions: McpSessions;
   readonly #server: Server;
   readonly operatorAccess: OperatorAccess;
 
   private constructor(board: Board, attachments: string, server: Server) {
     this.#board = board;
-    this.#sessions = new McpSessions((agent) => createBoardTools(board, agent, attachments));
+    this.#sessions = new McpSessions((agent) =>
+      createBoardTools(board, agent, attachments, this.#actionsOf(agent)),
+    );
     this.#server = server;
     const { port } = addressSchema.parse(server.address());
     this.operatorAccess = { url: `http://${HOST}:${port}`, token: this.#tokens.issue(HUMAN) };
@@ -62,12 +66,14 @@ export class BoardServer implements AsyncDisposable {
     return `${this.operatorAccess.url}${MCP_PATH}`;
   }
 
-  admit(agent: string): string {
+  admit(agent: string, actions: AgentActions): string {
+    this.#actions.set(agent, actions);
     return this.#tokens.issue(agent);
   }
 
   async dismiss(agent: string): Promise<void> {
     this.#tokens.revoke(agent);
+    this.#actions.delete(agent);
     await this.#sessions.closeAll(agent);
   }
 
@@ -77,6 +83,14 @@ export class BoardServer implements AsyncDisposable {
     await this.#sessions.closeAll();
     this.#server.closeAllConnections();
     await closed;
+  }
+
+  #actionsOf(agent: string): AgentActions {
+    const actions = this.#actions.get(agent);
+    if (actions === undefined) {
+      throw new Error(`${agent} has a token but was not admitted`);
+    }
+    return actions;
   }
 
   async #handle(request: IncomingMessage, response: ServerResponse): Promise<void> {

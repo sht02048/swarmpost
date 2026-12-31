@@ -7,22 +7,34 @@ const MAX_NAME_LENGTH = 32;
 const MAX_BODY_LENGTH = 2_000;
 const MAX_READ_POSTS = 100;
 const MAX_ATTACHMENTS = 10;
+const RESERVED_NAMES = ["human", "supervisor", "all"];
 
 /** Author of the posts that a person sends with `swarmpost say`. */
 export const HUMAN = "human";
+
+/** Author of the notices that the supervisor posts, such as who joined and who left. */
+export const SUPERVISOR = "supervisor";
 
 /** Channel that every team starts with. Every agent is in it. */
 export const GENERAL = "#general";
 
 /**
- * Name of an agent: lowercase letters, digits, and `-`. `human` and `all` are taken: they stand
- * for a person and for everyone in a room.
+ * Name of an agent: lowercase letters, digits, and `-`. `human`, `supervisor`, and `all` are taken:
+ * they stand for a person, the program that runs the team, and everyone in a room.
  */
 export const agentNameSchema = z
   .string()
   .max(MAX_NAME_LENGTH)
   .regex(NAME, "must be lowercase letters, digits, and -")
-  .refine((name) => name !== HUMAN && name !== "all", { message: "must not be human or all" });
+  .refine((name) => !RESERVED_NAMES.includes(name), {
+    message: "must not be human, supervisor, or all",
+  });
+
+/** Name of a channel: `#`, then lowercase letters, digits, and `-`. */
+export const channelNameSchema = z
+  .string()
+  .max(MAX_NAME_LENGTH)
+  .regex(/^#[a-z0-9][a-z0-9-]*$/, "must be # and then lowercase letters, digits, and -");
 
 /** Text of a post. */
 export const postBodySchema = z

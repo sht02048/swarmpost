@@ -1,8 +1,6 @@
-import { type CallToolResult, McpServer } from "@modelcontextprotocol/server";
-import type { z } from "zod";
+import { McpServer } from "@modelcontextprotocol/server";
 
 import type { Board } from "../board/board.ts";
-import { BoardError } from "../board/board-error.ts";
 import {
   HUMAN,
   openRoomInputSchema,
@@ -14,34 +12,16 @@ import {
   sendOutputSchema,
 } from "../contract/index.ts";
 import { maskHumanHeader } from "../delivery/format.ts";
+import { answer } from "./answer.ts";
 import { resolveAttachments } from "./attachments.ts";
+import { addDoneTool, addLeadTools, type AgentActions } from "./team-tools.ts";
 
-const FAILED = "The board could not do this. Try again.";
-
-function logUnexpected(tool: string, error: unknown): never {
-  if (error instanceof BoardError) {
-    throw error;
-  }
-  console.error(`The board tool ${tool} failed:`, error);
-  throw new BoardError(FAILED);
-}
-
-async function answer<T extends z.ZodType<Record<string, unknown>>>(
-  tool: string,
-  work: () => z.infer<T> | Promise<z.infer<T>>,
-): Promise<CallToolResult> {
-  try {
-    const structuredContent = await work();
-    return {
-      content: [{ type: "text", text: JSON.stringify(structuredContent) }],
-      structuredContent,
-    };
-  } catch (error) {
-    return logUnexpected(tool, error);
-  }
-}
-
-export function createBoardTools(board: Board, agent: string, attachments: string): McpServer {
+export function createBoardTools(
+  board: Board,
+  agent: string,
+  attachments: string,
+  actions: AgentActions,
+): McpServer {
   const server = new McpServer({ name: "swarmpost-board", version: "1.0.0" });
   server.registerTool(
     "send",
@@ -99,5 +79,9 @@ export function createBoardTools(board: Board, agent: string, attachments: strin
         room: board.openRoom(agent, members, name),
       })),
   );
+  addDoneTool(server, agent, actions);
+  if (actions.asLead !== undefined) {
+    addLeadTools(server, board, agent, actions.asLead);
+  }
   return server;
 }

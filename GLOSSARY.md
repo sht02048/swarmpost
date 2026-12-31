@@ -8,6 +8,7 @@ Use these words in code, docs, tickets, and pull requests.
 | **Lead**            | The agent that a team starts with. It writes the plan, spawns and retires agents, decides what nobody else can, and finishes the team.                                               |
 | **Agent**           | One long-lived Claude Code process in a team, with its own name, soul, tools, and work folder. The lead is an agent too.                                                             |
 | **Soul**            | An agent's job description, in its system prompt. It has six parts: who, owns, does not, decides, works with, when idle. It has no personality and does not change.                  |
+| **Roster**          | Who is in a team now. When it changes, the supervisor posts a notice in `#general`.                                                                                                  |
 | **Board**           | Where a team talks: all of its rooms and posts, in one SQLite file. Only the supervisor writes to it.                                                                                |
 | **Room**            | A place on the board that posts go to. An agent receives only the posts of the rooms it is in. There are three kinds: channel, group, and DM.                                        |
 | **Channel**         | A named room for a topic, such as `#general`, which every team starts with. Only the lead creates more.                                                                              |

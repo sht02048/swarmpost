@@ -2,7 +2,7 @@
 
 swarmpost runs a team of Claude Code agents on one large goal, usually a spec file. A lead agent turns the spec into a plan and brings in the agents it needs. The agents talk to each other directly on a message board, in channels, group chats, and direct messages, and a post reaches its readers within seconds. Nobody waits for a human: the lead decides, and what the team could not do goes in its final report.
 
-**Status:** early, not released. A team is only its lead so far: `new`, `start`, `status`, `list`, `chat`, `say`, `stop --now`, and `clean` work. The board is there, and you can talk to the lead on it. More agents, the report, and `--hours` (it is stored, but does not end the team yet) come next.
+**Status:** early, not released. `new`, `start`, `status`, `list`, `chat`, `say`, `stop --now`, and `clean` work. The lead spawns and retires agents, and they all talk on the board. Working on a repository, the report, and `--hours` (it is stored, but does not end the team yet) come next.
 
 ## Requirements
 
@@ -33,8 +33,8 @@ Every command takes `--json`. The output matches the schemas in `swarmpost/contr
 | ---------------- | --------------------------------------------------------------------------------------------------------- | -------------------------------- |
 | `teamsDir`       | Where the team folders go                                                                                 | `~/.local/share/swarmpost/teams` |
 | `claudeCommand`  | The `claude` to run                                                                                       | `claude`                         |
-| `maxAgents`      | Agents at once in a new team                                                                              | 8                                |
-| `maxTotal`       | Agents in total in a new team                                                                             | 16                               |
+| `maxAgents`      | Agents at once in a new team, without the lead                                                            | 8                                |
+| `maxTotal`       | Agents in total in a new team, with the lead and those that have left                                     | 16                               |
 | `allowedDomains` | Domains that agents' commands can reach. The list replaces the default. Local addresses are not accepted. | npm, PyPI, and GitHub            |
 
 Agents use your Claude Code login. To give them a token from `claude setup-token` instead, put it in `~/.config/swarmpost/secrets/claude-oauth-token` and run `chmod 600` on the file.

@@ -12,6 +12,7 @@ export const BOARD_TABLES = `
     name TEXT PRIMARY KEY,
     kind TEXT NOT NULL,
     created_by TEXT,
+    everyone INTEGER NOT NULL,
     created_at TEXT NOT NULL
   ) STRICT;
   CREATE TABLE IF NOT EXISTS room_members (
@@ -73,6 +74,7 @@ const roomRowSchema = z
   .pipe(roomSchema);
 
 const seqRowSchema = z.object({ seq: z.int() });
+const nameRowSchema = z.object({ name: z.string() });
 
 export const SELECT_ROOMS = `
   SELECT name, kind, (
@@ -83,6 +85,7 @@ export const SELECT_ROOMS = `
 
 export const toPost = (row: unknown): Post => postRowSchema.parse(row);
 export const toRoom = (row: unknown): Room => roomRowSchema.parse(row);
+export const toName = (row: unknown): string => nameRowSchema.parse(row).name;
 export const toSeq = (row: unknown): number => seqRowSchema.parse(row).seq;
 
 export interface BoardView {

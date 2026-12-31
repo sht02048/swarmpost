@@ -33,23 +33,26 @@ function describeDetails(post: Post): string[] {
   ];
 }
 
-function formatHumanPost(post: Post, place: string): UserMessage {
-  const lines = [`${HUMAN_HEADER} ${place} · ${post.seq}`, ...describeDetails(post), post.body];
-  return createUserMessage(lines.join("\n"), { priority: "now", origin: { kind: "human" } });
-}
-
-export function formatPost(post: Post, room: Room): UserMessage {
+export function describePost(post: Post, room: Room): string {
   const place = room.kind === "dm" ? "DM" : room.name;
   if (post.author === HUMAN) {
-    return formatHumanPost(post, place);
+    return [`${HUMAN_HEADER} ${place} · ${post.seq}`, ...describeDetails(post), post.body].join(
+      "\n",
+    );
   }
   const receivers = post.to.length === 0 ? "all" : post.to.join(", ");
-  const lines = [
+  return [
     `[board ${place} · ${post.author} → ${receivers} · ${post.seq}]`,
     ...describeDetails(post),
     quote(post.body),
-  ];
-  return createUserMessage(lines.join("\n"), { priority: "now" });
+  ].join("\n");
+}
+
+export function formatPost(post: Post, room: Room): UserMessage {
+  return createUserMessage(describePost(post, room), {
+    priority: "now",
+    ...(post.author === HUMAN ? { origin: { kind: "human" } } : {}),
+  });
 }
 
 export function formatSummary(posts: Post[]): UserMessage {

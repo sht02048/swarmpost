@@ -13,6 +13,7 @@ import { ProcessTree, signalGroup, TERMINATION_GRACE_MS } from "./process-tree.t
 
 const TREE_REFRESH_MS = 2_000;
 const OUTPUT_DRAIN_MS = 1_000;
+const TURN_POLL_MS = 50;
 
 export interface AgentLaunch {
   command: string;
@@ -82,6 +83,13 @@ export class AgentProcess {
   send(message: UserMessage): Promise<boolean> {
     this.#onActivity(this.#tracker.receiveInput());
     return this.#input.send(message);
+  }
+
+  async finishTurn(timeoutMs: number): Promise<void> {
+    const deadline = Date.now() + timeoutMs;
+    while (this.#tracker.isWorking && this.#isRunning() && Date.now() < deadline) {
+      await delay(TURN_POLL_MS, undefined, { ref: false });
+    }
   }
 
   end(): Promise<void> {
