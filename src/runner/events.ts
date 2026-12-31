@@ -36,6 +36,7 @@ const initSchema = z.object({ type: z.literal("system"), subtype: z.literal("ini
 
 const eventSchema = z.union([messageSchema, resultSchema, initSchema]);
 const anyEventSchema = z.object({ type: z.string() });
+const FOLLOWED_TYPES = new Set(["assistant", "user", "result"]);
 
 type AgentEvent = z.infer<typeof eventSchema>;
 type ModelUsage = z.infer<typeof modelUsageSchema>;
@@ -52,6 +53,7 @@ const total = (usages: ModelUsage[], key: keyof ModelUsage): number =>
   usages.reduce((sum, usage) => sum + usage[key], 0);
 
 export class ActivityTracker {
+  readonly #unreadableTypes = new Set<string>();
   readonly #runningTools = new Map<string, string>();
   #activity: Omit<AgentActivity, "currentTool" | "lastActivityAt"> = {
     state: "working",
@@ -66,12 +68,16 @@ export class ActivityTracker {
 
   readLine(line: string): AgentActivity | undefined {
     const json = parseJson(line);
-    if (!anyEventSchema.safeParse(json).success) {
+    const { data: envelope } = anyEventSchema.safeParse(json);
+    if (envelope === undefined) {
       return undefined;
     }
     const event = eventSchema.safeParse(json);
     if (event.success) {
       this.#apply(event.data);
+    } else if (FOLLOWED_TYPES.has(envelope.type) && !this.#unreadableTypes.has(envelope.type)) {
+      this.#unreadableTypes.add(envelope.type);
+      console.error(`Could not read a ${envelope.type} event. Claude Code may have changed it.`);
     }
     return this.#current();
   }

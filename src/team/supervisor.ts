@@ -5,7 +5,7 @@ import { dirname } from "node:path";
 
 import { AgentProcess } from "../runner/agent-process.ts";
 import { readClaudeVersion } from "../runner/claude-version.ts";
-import { endProcessGroup, findAgentProcesses } from "../runner/process-group.ts";
+import { findAgentProcesses, ProcessTree } from "../runner/process-tree.ts";
 import { readSubscriptionToken } from "../runner/subscription-token.ts";
 import { createAgentEnvironment } from "../sandbox/environment.ts";
 import { createAgentSettings } from "../sandbox/settings.ts";
@@ -23,11 +23,13 @@ export class Supervisor {
   readonly #team: TeamFolder;
   readonly #database: TeamDatabase;
   readonly #stop: AbortSignal;
+  readonly #broken = Promise.withResolvers<never>();
 
   constructor(team: TeamFolder, database: TeamDatabase, stop: AbortSignal) {
     this.#team = team;
     this.#database = database;
     this.#stop = stop;
+    this.#broken.promise.catch(() => undefined);
   }
 
   async run(): Promise<void> {
@@ -44,7 +46,7 @@ export class Supervisor {
   async endOrphans(): Promise<void> {
     const agents = this.#database.read()?.agents ?? [];
     const leaders = await findAgentProcesses(agents.map(({ sessionId }) => sessionId));
-    await Promise.all(leaders.map((leader) => endProcessGroup(leader)));
+    await Promise.all(leaders.map((leader) => new ProcessTree(leader).end()));
     for (const { name, state } of agents) {
       if (state !== "dead") {
         this.#database.endAgent(name, "gone");
@@ -76,7 +78,7 @@ export class Supervisor {
       state: "failed",
       failure: `${LEAD} ended on its own: ${reason}`,
     }));
-    return Promise.race([stopped, died]);
+    return Promise.race([stopped, died, this.#broken.promise]);
   }
 
   async #startLead(folder: AgentFolder, config: Config): Promise<AgentProcess> {
@@ -84,13 +86,7 @@ export class Supervisor {
     const sessionId = randomUUID();
     const token = readSubscriptionToken();
     await this.#writeAgentFiles(folder, soul, config);
-    this.#database.addAgent({
-      name: LEAD,
-      sessionId,
-      soulFirstLine: soul.split("\n", 1).join(),
-      tools: [],
-    });
-    return new AgentProcess(
+    const lead = new AgentProcess(
       {
         command: config.claudeCommand,
         sessionId,
@@ -99,6 +95,13 @@ export class Supervisor {
       },
       (activity) => this.#recordActivity(LEAD, activity),
     );
+    this.#database.addAgent({
+      name: LEAD,
+      sessionId,
+      soulFirstLine: soul.split("\n", 1).join(),
+      tools: [],
+    });
+    return lead;
   }
 
   async #writeAgentFiles(folder: AgentFolder, soul: string, config: Config): Promise<void> {
@@ -119,7 +122,11 @@ export class Supervisor {
   }
 
   #recordActivity(name: string, activity: AgentActivity): void {
-    this.#database.setAgentActivity(name, activity);
-    this.#database.setTeamState(activity.state === "working" ? "working" : "idle");
+    try {
+      this.#database.setAgentActivity(name, activity);
+      this.#database.setTeamState(activity.state === "working" ? "working" : "idle");
+    } catch (error) {
+      this.#broken.reject(error);
+    }
   }
 }

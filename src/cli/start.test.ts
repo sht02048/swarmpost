@@ -7,8 +7,8 @@ import { isAlive, Operator } from "../../test/operator.ts";
 import { teamOutputSchema } from "../contract/index.ts";
 
 const SPEC = "# Goal\n\n1. Print hello.\n2. Print bye.\n";
-const ONE_SLOW_TOOL = [
-  { do: "tool" as const, name: "Bash", ms: 1_500 },
+const ONE_HELD_TOOL = [
+  { do: "tool" as const, name: "Bash", hold: true },
   { do: "spend" as const, costUsd: 0.25, inputTokens: 40, outputTokens: 2 },
 ];
 
@@ -25,7 +25,7 @@ function readFilesBelow(directory: string): string[] {
 
 describe.concurrent("start --spec", () => {
   it("returns while the lead works, and the lead becomes idle when its turn ends", async () => {
-    await using operator = new Operator({ turns: [ONE_SLOW_TOOL] });
+    await using operator = new Operator({ turns: [ONE_HELD_TOOL] });
 
     const { status, stdout, stderr } = await operator.run(
       "start",
@@ -51,6 +51,7 @@ describe.concurrent("start --spec", () => {
     });
     expect(working.agents).toMatchObject([{ name: "lead", state: "working" }]);
 
+    operator.release();
     const idle = await operator.waitForState("hello", "idle");
     expect(idle.agents).toMatchObject([
       {
@@ -79,7 +80,7 @@ describe.concurrent("start --spec", () => {
             line: '{"type":"assistant","message":{"content":[{"type":"new_block"}]}}',
           },
           { do: "print", line: JSON.stringify(subagentTool) },
-          { do: "wait", ms: 1_000 },
+          { do: "hold" },
         ],
       ],
     });
@@ -88,6 +89,7 @@ describe.concurrent("start --spec", () => {
 
     const working = await operator.waitForState("hello", "working");
     expect(working.agents[0]?.currentTool).toBeNull();
+    operator.release();
     await operator.waitForState("hello", "idle");
   });
 

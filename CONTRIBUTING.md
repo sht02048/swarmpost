@@ -54,7 +54,7 @@ node src/cli/main.ts --help
 ```text
 swarmpost start
 ├── supervisor-main (detached; holds state/supervisor.lock while it lives)
-│   └── claude -p (one process group per agent)
+│   └── claude -p (the supervisor ends it with every process it started)
 └── caffeinate -w <supervisor pid>
 ```
 

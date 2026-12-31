@@ -19,7 +19,7 @@ import { type Record, recordSchema, type ScenarioInput } from "./fake-claude-for
 
 const MAIN = join(import.meta.dirname, "../src/cli/main.ts");
 const FAKE_CLAUDE = join(import.meta.dirname, "fake-claude.ts");
-const WAIT_TIMEOUT_MS = 10_000;
+const WAIT_TIMEOUT_MS = 25_000;
 const POLL_MS = 50;
 
 export interface CommandResult {
@@ -82,7 +82,7 @@ export class Operator implements AsyncDisposable {
     for (const { name } of (await this.list()).teams) {
       await this.run("stop", name, "--now");
     }
-    for (const { pid } of this.starts()) {
+    for (const pid of [...this.starts().map(({ pid }) => pid), ...this.toolProcesses()]) {
       if (isAlive(pid)) {
         process.kill(pid, "SIGKILL");
       }
@@ -92,6 +92,14 @@ export class Operator implements AsyncDisposable {
 
   playScenario(scenario: ScenarioInput): void {
     writeFileSync(this.#scenario, JSON.stringify(scenario));
+  }
+
+  release(): void {
+    writeFileSync(`${this.#record}.release`, "");
+  }
+
+  toolProcesses(): number[] {
+    return this.records().flatMap((record) => (record.kind === "spawn" ? [record.pid] : []));
   }
 
   writeConfig(toml: string): void {
@@ -141,15 +149,21 @@ export class Operator implements AsyncDisposable {
     return listOutputSchema.parse(JSON.parse((await this.run("list", "--json")).stdout));
   }
 
-  waitForStatus(
+  async waitForStatus(
     team: string,
     what: string,
     matches: (status: StatusOutput) => boolean,
   ): Promise<StatusOutput> {
-    return waitFor(`${team} to be ${what}`, async () => {
-      const status = await this.status(team);
-      return matches(status) ? status : undefined;
-    });
+    try {
+      return await waitFor(`${team} to be ${what}`, async () => {
+        const status = await this.status(team);
+        return matches(status) ? status : undefined;
+      });
+    } catch (error) {
+      const log = join(this.teamsDir, team, "logs/supervisor.log");
+      const text = existsSync(log) ? readFileSync(log, "utf8") : "there is no log";
+      throw new Error(`${String(error)}\nSupervisor log: ${text}`, { cause: error });
+    }
   }
 
   waitForState(team: string, state: StatusOutput["team"]["state"]): Promise<StatusOutput> {

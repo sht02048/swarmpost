@@ -4,6 +4,7 @@ import {
   readdirSync,
   readFileSync,
   realpathSync,
+  renameSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
@@ -107,7 +108,9 @@ export function createTeamFolder(teamsDir: string, team: NewTeam): TeamFolder {
       limits: team.limits,
       createdAt: new Date().toISOString(),
     };
-    writeFileSync(folder.manifest, `${JSON.stringify(manifest, null, 2)}\n`);
+    const draft = `${folder.manifest}.draft`;
+    writeFileSync(draft, `${JSON.stringify(manifest, null, 2)}\n`);
+    renameSync(draft, folder.manifest);
   } catch (error) {
     rmSync(folder.root, { recursive: true, force: true });
     throw error;

@@ -26,7 +26,14 @@ const configSchema = z
       .transform(expandHome)
       .refine(isAbsolute, { message: "must be an absolute path or start with ~/" })
       .optional(),
-    claudeCommand: z.string().min(1).transform(expandHome).default("claude"),
+    claudeCommand: z
+      .string()
+      .min(1)
+      .transform(expandHome)
+      .refine((command) => isAbsolute(command) || !command.includes("/"), {
+        message: "must be a command name, an absolute path, or start with ~/",
+      })
+      .default("claude"),
     maxAgents: z.int().positive().default(8),
     maxTotal: z.int().positive().default(16),
     allowedDomains: z.array(allowedDomainSchema).default(DEFAULT_ALLOWED_DOMAINS),

@@ -10,7 +10,10 @@ import {
   type TokenUsage,
 } from "../contract/index.ts";
 
+const BUSY_TIMEOUT_MS = 5_000;
+
 const SCHEMA = `
+  BEGIN IMMEDIATE;
   CREATE TABLE IF NOT EXISTS team (
     id INTEGER PRIMARY KEY CHECK (id = 1),
     state TEXT NOT NULL,
@@ -34,6 +37,7 @@ const SCHEMA = `
     cache_read_tokens INTEGER NOT NULL DEFAULT 0,
     cache_creation_tokens INTEGER NOT NULL DEFAULT 0
   ) STRICT;
+  COMMIT;
 `;
 
 const teamRowSchema = z
@@ -110,6 +114,10 @@ export interface TeamSnapshot {
 }
 
 function readSnapshot(database: DatabaseSync): TeamSnapshot | undefined {
+  const created = database.prepare("SELECT 1 FROM sqlite_schema WHERE name = 'team'").get();
+  if (created === undefined) {
+    return undefined;
+  }
   const team = database.prepare("SELECT * FROM team").get();
   return team === undefined
     ? undefined
@@ -125,7 +133,7 @@ export function readTeamDatabase(path: string): TeamSnapshot | undefined {
   if (!existsSync(path)) {
     return undefined;
   }
-  using database = new DatabaseSync(path, { readOnly: true });
+  using database = new DatabaseSync(path, { readOnly: true, timeout: BUSY_TIMEOUT_MS });
   return readSnapshot(database);
 }
 
@@ -133,7 +141,7 @@ export class TeamDatabase implements Disposable {
   readonly #database: DatabaseSync;
 
   constructor(path: string) {
-    this.#database = new DatabaseSync(path);
+    this.#database = new DatabaseSync(path, { timeout: BUSY_TIMEOUT_MS });
     this.#database.exec("PRAGMA journal_mode = WAL");
     this.#database.exec("PRAGMA synchronous = NORMAL");
     this.#database.exec(SCHEMA);

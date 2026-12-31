@@ -35,7 +35,9 @@ Every command takes `--json`. The output matches the schemas in `swarmpost/contr
 
 Agents use your Claude Code login. To give them a token from `claude setup-token` instead, put it in `~/.config/swarmpost/secrets/claude-oauth-token` and run `chmod 600` on the file.
 
-Agents run in the Claude Code sandbox without your personal Claude settings, and they get only a short list of your environment variables, such as `PATH` and `LANG`.
+Agents run in the Claude Code sandbox without your personal Claude settings, and they get only a short list of your environment variables, such as `PATH` and `LANG`. Without a token file, that list includes `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, and `CLAUDE_CODE_OAUTH_TOKEN` if you set them, and Claude Code then uses them instead of your login.
+
+`allowedDomains` limits the commands that agents run. The web search and web fetch tools of Claude Code are on and can reach any public site.
 
 ## Design
 

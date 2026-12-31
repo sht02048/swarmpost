@@ -7,7 +7,10 @@ const stepSchema = z.discriminatedUnion("do", [
     name: z.string(),
     input: z.record(z.string(), z.unknown()).default({}),
     ms: z.number().default(0),
+    hold: z.boolean().default(false),
   }),
+  z.object({ do: z.literal("hold") }),
+  z.object({ do: z.literal("spawn"), stdout: z.enum(["ignore", "inherit"]).default("ignore") }),
   z.object({ do: z.literal("wait"), ms: z.number() }),
   z.object({
     do: z.literal("spend"),
@@ -35,6 +38,7 @@ export const recordSchema = z.discriminatedUnion("kind", [
     tmpdir: z.string(),
   }),
   z.object({ kind: z.literal("stdin"), line: z.string() }),
+  z.object({ kind: z.literal("spawn"), pid: z.number() }),
   z.object({ kind: z.literal("sigterm") }),
 ]);
 

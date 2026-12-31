@@ -12,7 +12,7 @@ import {
   readManifest,
   type TeamFolder,
 } from "./folder.ts";
-import { OperatorError } from "./operator-error.ts";
+import { hasErrorCode, OperatorError } from "./operator-error.ts";
 import { launchSupervisor } from "./supervisor-launch.ts";
 import { isSupervisorLockHeld } from "./supervisor-lock.ts";
 
@@ -152,6 +152,16 @@ async function waitUntilSupervisorEnds(team: TeamFolder, name: string): Promise<
   }
 }
 
+function askToStop(supervisorPid: number): void {
+  try {
+    process.kill(supervisorPid, "SIGTERM");
+  } catch (error) {
+    if (!hasErrorCode(error, "ESRCH")) {
+      throw error;
+    }
+  }
+}
+
 export async function stopTeamNow(teamsDir: string, name: string): Promise<TeamState> {
   const team = requireTeam(teamsDir, name);
   const { snapshot, supervisor } = readTeam(team);
@@ -162,12 +172,18 @@ export async function stopTeamNow(teamsDir: string, name: string): Promise<TeamS
     throw new OperatorError(`Team ${name} has already ended (${snapshot.team.state}).`);
   }
   if (supervisor === "running") {
-    process.kill(snapshot.team.supervisorPid, "SIGTERM");
+    askToStop(snapshot.team.supervisorPid);
   } else {
     await launchSupervisor(team, "end-orphans");
   }
   await waitUntilSupervisorEnds(team, name);
-  return readTeamDatabase(team.database)?.team.state ?? snapshot.team.state;
+  const state = readTeamDatabase(team.database)?.team.state;
+  if (state === undefined || !hasEnded(state)) {
+    throw new OperatorError(
+      `The supervisor of team ${name} ended before it stopped the team. See ${team.supervisorLog}`,
+    );
+  }
+  return state;
 }
 
 export function cleanTeam(teamsDir: string, name: string): void {

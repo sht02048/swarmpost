@@ -1,5 +1,6 @@
+import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { appendFileSync, readFileSync } from "node:fs";
+import { appendFileSync, existsSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { createInterface } from "node:readline";
 import { setTimeout as delay } from "node:timers/promises";
@@ -7,6 +8,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { type Record, type Scenario, scenarioSchema, type Step } from "./fake-claude-format.ts";
 
 const MODEL = "fake-model";
+const RELEASE_POLL_MS = 50;
 const sessionId = readOption("--session-id") ?? randomUUID();
 
 let costUsd = 0;
@@ -55,6 +57,19 @@ function emitResult(): void {
   });
 }
 
+async function waitForRelease(): Promise<void> {
+  while (!existsSync(`${requiredEnv("FAKE_CLAUDE_RECORD")}.release`)) {
+    await delay(RELEASE_POLL_MS);
+  }
+}
+
+function spawnToolProcess(stdout: "ignore" | "inherit"): void {
+  const { pid } = spawn("sleep", ["120"], { detached: true, stdio: ["ignore", stdout, "ignore"] });
+  if (pid !== undefined) {
+    record({ kind: "spawn", pid });
+  }
+}
+
 async function runStep(step: Step): Promise<void> {
   switch (step.do) {
     case "say":
@@ -64,9 +79,18 @@ async function runStep(step: Step): Promise<void> {
       const id = `toolu_${randomUUID()}`;
       emitMessage("assistant", [{ type: "tool_use", id, name: step.name, input: step.input }]);
       await delay(step.ms);
+      if (step.hold) {
+        await waitForRelease();
+      }
       emitMessage("user", [{ type: "tool_result", tool_use_id: id, content: "ok" }]);
       return;
     }
+    case "hold":
+      await waitForRelease();
+      return;
+    case "spawn":
+      spawnToolProcess(step.stdout);
+      return;
     case "wait":
       await delay(step.ms);
       return;

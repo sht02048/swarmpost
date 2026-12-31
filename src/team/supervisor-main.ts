@@ -5,10 +5,14 @@ import { holdSupervisorLock } from "./supervisor-lock.ts";
 import { READY, supervisorModeSchema } from "./supervisor-launch.ts";
 
 function reportReady(): void {
-  process.send?.(READY);
-  if (process.connected) {
-    process.disconnect();
+  if (!process.connected) {
+    return;
   }
+  process.send?.(READY, undefined, undefined, () => {
+    if (process.connected) {
+      process.disconnect();
+    }
+  });
 }
 
 async function main(root: string, mode: string): Promise<void> {

@@ -56,6 +56,19 @@ describe.concurrent("stop --now", () => {
     expect((await operator.status("hello")).team.state).toBe("stopped");
   });
 
+  it("ends the tool processes of a lead that ignores the request to end", async () => {
+    await using operator = new Operator({
+      ignoreSigterm: true,
+      turns: [[{ do: "spawn" }, ...LONG_TURN]],
+    });
+    await startTeam(operator);
+    const tool = await waitFor("the tool process", async () => operator.toolProcesses()[0]);
+
+    await operator.run("stop", "hello", "--now");
+
+    expect(isAlive(tool)).toBe(false);
+  });
+
   it("refuses a team that was not started or has ended", async () => {
     await using operator = new Operator();
     await operator.run("new", "hello", "--spec", operator.writeSpec("1. Print hello."));
@@ -129,6 +142,26 @@ describe.concurrent("a team whose lead cannot work", () => {
       runningAgents: 0,
     });
     expect(agents).toMatchObject([{ name: "lead", state: "dead" }]);
+  });
+
+  it("ends the tool processes that a crashed lead left, even one that holds its output", async () => {
+    await using operator = new Operator({
+      turns: [
+        [
+          { do: "spawn", stdout: "inherit" },
+          { do: "wait", ms: 5_000 },
+          { do: "exit", code: 9 },
+        ],
+      ],
+    });
+    await startTeam(operator);
+
+    const { team } = await operator.waitForState("hello", "failed");
+
+    expect(team.failure).toBe("lead ended on its own: exit code 9");
+    const [tool = 0] = operator.toolProcesses();
+    expect(tool).toBeGreaterThan(0);
+    expect(isAlive(tool)).toBe(false);
   });
 
   it("fails when the claude command does not exist", async () => {

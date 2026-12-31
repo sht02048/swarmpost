@@ -3,12 +3,17 @@ import { once } from "node:events";
 import { closeSync, openSync } from "node:fs";
 import { createInterface } from "node:readline";
 import type { Writable } from "node:stream";
+import { setTimeout as delay } from "node:timers/promises";
 
 import { createUserMessage, deliver } from "../delivery/input.ts";
 import type { AgentActivity } from "../team/database.ts";
 import type { AgentFolder } from "../team/folder.ts";
+import { describeError } from "../team/operator-error.ts";
 import { ActivityTracker } from "./events.ts";
-import { endProcessGroup } from "./process-group.ts";
+import { ProcessTree } from "./process-tree.ts";
+
+const TREE_REFRESH_MS = 2_000;
+const OUTPUT_DRAIN_MS = 1_000;
 
 export interface AgentLaunch {
   command: string;
@@ -41,6 +46,7 @@ export class AgentProcess {
   readonly #child: ChildProcess;
   readonly #stdin: Writable;
   readonly #inputLog: string;
+  readonly #tree: ProcessTree | undefined;
   readonly #tracker = new ActivityTracker();
   readonly #onActivity: (activity: AgentActivity) => void;
 
@@ -55,7 +61,11 @@ export class AgentProcess {
       stdio: ["pipe", "pipe", errorLog],
     });
     closeSync(errorLog);
+    this.#tree = this.#child.pid === undefined ? undefined : new ProcessTree(this.#child.pid);
     this.exited = this.#watchExit();
+    if (this.#tree !== undefined) {
+      void this.#followTree();
+    }
     const { stdin, stdout } = this.#child;
     if (stdin === null || stdout === null) {
       throw new Error("The agent has no stdin or stdout");
@@ -76,17 +86,29 @@ export class AgentProcess {
   }
 
   async end(): Promise<void> {
-    if (this.#child.pid !== undefined) {
-      await endProcessGroup(this.#child.pid);
+    await this.#tree?.end();
+  }
+
+  async #followTree(): Promise<void> {
+    while (this.#child.exitCode === null && this.#child.signalCode === null) {
+      try {
+        await this.#tree?.refresh();
+      } catch (error) {
+        console.error(`Could not list the agent's processes: ${describeError(error)}`);
+      }
+      await delay(TREE_REFRESH_MS, undefined, { ref: false });
     }
   }
 
   async #watchExit(): Promise<string> {
+    const closed = once(this.#child, "close").catch(() => undefined);
     try {
-      await once(this.#child, "close");
+      await once(this.#child, "exit");
     } catch (error) {
-      return error instanceof Error ? error.message : String(error);
+      return describeError(error);
     }
+    await Promise.race([closed, delay(OUTPUT_DRAIN_MS, undefined, { ref: false })]);
+    this.#child.stdout?.destroy();
     const { exitCode, signalCode } = this.#child;
     return signalCode === null ? `exit code ${exitCode}` : `signal ${signalCode}`;
   }

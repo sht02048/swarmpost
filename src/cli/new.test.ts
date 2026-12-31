@@ -1,4 +1,4 @@
-import { existsSync } from "node:fs";
+import { existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
@@ -114,6 +114,21 @@ describe.concurrent("list", () => {
   });
 });
 
+describe.concurrent("a team whose supervisor died before it created the database", () => {
+  it("counts as not started and does not hide the other teams", async () => {
+    await using operator = new Operator();
+    const spec = operator.writeSpec("1. Print hello.");
+    await operator.run("new", "broken", "--spec", spec);
+    await operator.run("new", "other", "--spec", spec);
+    writeFileSync(join(operator.teamsDir, "broken/state/team.db"), "");
+
+    expect((await operator.list()).teams.map(({ name }) => name)).toEqual(["broken", "other"]);
+    expect((await operator.status("broken")).team.supervisor).toBe("none");
+    await operator.run("start", "broken");
+    await operator.waitForState("broken", "idle");
+  });
+});
+
 describe.concurrent("the config file", () => {
   it("sets the team folders, the claude command, and the default limits", async () => {
     await using operator = new Operator();
@@ -136,6 +151,7 @@ describe.concurrent("the config file", () => {
 
   it.each([
     ["an unknown key", "maxAgent = 3", "maxAgent"],
+    ["a relative claude command", 'claudeCommand = "./claude"', "claudeCommand"],
     ["localhost as an allowed domain", 'allowedDomains = ["localhost:3000"]', "allowedDomains"],
     ["text that is not TOML", "maxAgents = ", "not valid TOML"],
   ])("is refused with %s", async (_, toml, message) => {
