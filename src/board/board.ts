@@ -7,6 +7,7 @@ import {
   type Post,
   type Room,
   type RoomKind,
+  SUPERVISOR,
 } from "../contract/index.ts";
 import { BoardError } from "./board-error.ts";
 import {
@@ -14,6 +15,7 @@ import {
   BUSY_TIMEOUT_MS,
   SELECT_ROOMS,
   selectLastSeq,
+  toName,
   toPost,
   toRoom,
 } from "./tables.ts";
@@ -25,14 +27,21 @@ export interface NewPost {
   body: string;
   replyTo?: number | undefined;
   attachments?: string[] | undefined;
+  alreadyKnownTo?: string[] | undefined;
 }
 
-export interface PendingPost {
+export interface PlacedPost {
   post: Post;
   room: Room;
 }
 
+interface RoomOrigin {
+  createdBy: string | null;
+  everyone: boolean;
+}
+
 const ALONE = "Name at least one other agent.";
+const OUTSIDERS = [HUMAN, SUPERVISOR];
 
 type PostListener = (recipients: string[]) => void;
 
@@ -46,7 +55,10 @@ export class Board implements Disposable {
   constructor(path: string) {
     this.#database = new DatabaseSync(path, { timeout: BUSY_TIMEOUT_MS });
     this.#database.exec(BOARD_TABLES);
-    this.#addRoom({ name: GENERAL, kind: "channel", members: [] }, null);
+    this.#addRoom(
+      { name: GENERAL, kind: "channel", members: [] },
+      { createdBy: null, everyone: true },
+    );
   }
 
   [Symbol.dispose](): void {
@@ -63,7 +75,18 @@ export class Board implements Disposable {
       this.#database
         .prepare("INSERT INTO delivery_cursors (agent, seq) VALUES (?, ?)")
         .run(name, selectLastSeq(this.#database));
-      this.#addMembers(GENERAL, [name]);
+      this.#database
+        .prepare(
+          "INSERT INTO room_members (room, member) SELECT name, ? FROM rooms WHERE everyone = 1",
+        )
+        .run(name);
+    });
+  }
+
+  removeAgent(name: string): void {
+    this.#transaction(() => {
+      this.#database.prepare("DELETE FROM room_members WHERE member = ?").run(name);
+      this.#database.prepare("DELETE FROM delivery_cursors WHERE agent = ?").run(name);
     });
   }
 
@@ -75,6 +98,7 @@ export class Board implements Disposable {
 
   openRoom(author: string, members: string[], name: string | undefined): Room {
     return this.#transaction(() => {
+      this.#requireAuthor(author);
       const others = without(members, author);
       if (name === undefined) {
         return this.#roomOfExactly(author, others);
@@ -87,7 +111,21 @@ export class Board implements Disposable {
       if (this.#findRoom(room.name) !== undefined) {
         throw new BoardError(`There is already a group named ${name}. Choose another name.`);
       }
-      this.#addRoom(room, author);
+      this.#addRoom(room, { createdBy: author, everyone: false });
+      return room;
+    });
+  }
+
+  createChannel(author: string, name: string, members: string[] | undefined): Room {
+    return this.#transaction(() => {
+      this.#requireAuthor(author);
+      if (this.#findRoom(name) !== undefined) {
+        throw new BoardError(`There is already a channel named ${name}. Choose another name.`);
+      }
+      const others = without(members ?? this.#agents(), author);
+      this.#requireAgents(others);
+      const room: Room = { name, kind: "channel", members: [author, ...others] };
+      this.#addRoom(room, { createdBy: author, everyone: members === undefined });
       return room;
     });
   }
@@ -116,29 +154,48 @@ export class Board implements Disposable {
           .map(toPost);
   }
 
-  pendingPosts(agent: string): PendingPost[] {
-    const rooms = new Map<string, Room>();
-    return this.#database
-      .prepare(
-        `SELECT posts.* FROM post_recipients JOIN posts USING (seq)
+  recentPosts(agent: string, limit: number): PlacedPost[] {
+    return this.#place(
+      this.#database
+        .prepare(
+          `SELECT * FROM posts WHERE room IN (SELECT room FROM room_members WHERE member = ?)
+           ORDER BY seq DESC LIMIT ?`,
+        )
+        .all(agent, limit)
+        .map(toPost)
+        .toReversed(),
+    );
+  }
+
+  pendingPosts(agent: string): PlacedPost[] {
+    return this.#place(
+      this.#database
+        .prepare(
+          `SELECT posts.* FROM post_recipients JOIN posts USING (seq)
          WHERE agent = ? AND seq > (SELECT seq FROM delivery_cursors WHERE agent = ?)
          ORDER BY seq`,
-      )
-      .all(agent, agent)
-      .map(toPost)
-      .map((post) => {
-        const room = rooms.get(post.room) ?? this.#knownRoom(post.room);
-        rooms.set(post.room, room);
-        return { post, room };
-      });
+        )
+        .all(agent, agent)
+        .map(toPost),
+    );
   }
 
   moveCursor(agent: string, seq: number): void {
     this.#database.prepare("UPDATE delivery_cursors SET seq = ? WHERE agent = ?").run(seq, agent);
   }
 
+  #place(posts: Post[]): PlacedPost[] {
+    const rooms = new Map<string, Room>();
+    return posts.map((post) => {
+      const room = rooms.get(post.room) ?? this.#knownRoom(post.room);
+      rooms.set(post.room, room);
+      return { post, room };
+    });
+  }
+
   #store(draft: NewPost): { post: Post; recipients: string[] } {
     const { author, replyTo } = draft;
+    this.#requireAuthor(author);
     const named = without(draft.to ?? [], author);
     const room =
       draft.room === undefined
@@ -149,6 +206,9 @@ export class Board implements Disposable {
       this.#checkVisible(author, replyTo);
     }
     const others = without(room.members, author);
+    if (others.length === 0 && room.kind !== "channel") {
+      throw new BoardError(`Nobody else is in ${room.name} any more, so nobody would get this.`);
+    }
     const receivers = room.kind === "dm" ? others : named;
     const post = toPost(
       this.#database
@@ -166,7 +226,10 @@ export class Board implements Disposable {
           new Date().toISOString(),
         ),
     );
-    const recipients = without([...others, ...receivers], HUMAN);
+    const uninvolved = [HUMAN, ...(draft.alreadyKnownTo ?? [])];
+    const recipients = [...new Set([...others, ...receivers])].filter(
+      (name) => !uninvolved.includes(name),
+    );
     const addRecipient = this.#database.prepare(
       "INSERT INTO post_recipients (agent, seq) VALUES (?, ?)",
     );
@@ -185,11 +248,12 @@ export class Board implements Disposable {
     const name = `${kind}:${members.join(",")}`;
     const existing = this.#findRoom(name);
     if (existing !== undefined) {
+      this.#requireAgents(without(others, HUMAN));
       return existing;
     }
     this.#requireAgents(others);
     const room: Room = { name, kind, members };
-    this.#addRoom(room, author);
+    this.#addRoom(room, { createdBy: author, everyone: false });
     return room;
   }
 
@@ -221,10 +285,29 @@ export class Board implements Disposable {
     }
   }
 
+  #agents(): string[] {
+    return this.#database
+      .prepare("SELECT agent AS name FROM delivery_cursors ORDER BY rowid")
+      .all()
+      .map(toName);
+  }
+
+  #isAgent(name: string): boolean {
+    return (
+      this.#database.prepare("SELECT 1 FROM delivery_cursors WHERE agent = ?").get(name) !==
+      undefined
+    );
+  }
+
+  #requireAuthor(name: string): void {
+    if (!OUTSIDERS.includes(name) && !this.#isAgent(name)) {
+      throw new BoardError("You have left the team, so you cannot post any more.");
+    }
+  }
+
   #requireAgents(names: string[]): void {
-    const agents = this.#database.prepare("SELECT 1 FROM delivery_cursors WHERE agent = ?");
     for (const name of names) {
-      if (agents.get(name) === undefined) {
+      if (!this.#isAgent(name)) {
         throw new BoardError(`There is no agent named ${name}.`);
       }
     }
@@ -232,7 +315,7 @@ export class Board implements Disposable {
 
   #requireRoom(caller: string, name: string): Room {
     const room = this.#findRoom(name) ?? this.#findRoom(`#${name}`);
-    if (caller === HUMAN) {
+    if (OUTSIDERS.includes(caller)) {
       if (room === undefined) {
         throw new BoardError(`There is no room named ${name}.`);
       }
@@ -257,12 +340,13 @@ export class Board implements Disposable {
     return room;
   }
 
-  #addRoom({ name, kind, members }: Room, createdBy: string | null): void {
+  #addRoom({ name, kind, members }: Room, { createdBy, everyone }: RoomOrigin): void {
     this.#database
       .prepare(
-        "INSERT OR IGNORE INTO rooms (name, kind, created_by, created_at) VALUES (?, ?, ?, ?)",
+        `INSERT OR IGNORE INTO rooms (name, kind, created_by, everyone, created_at)
+         VALUES (?, ?, ?, ?, ?)`,
       )
-      .run(name, kind, createdBy, new Date().toISOString());
+      .run(name, kind, createdBy, Number(everyone), new Date().toISOString());
     this.#addMembers(name, members);
   }
 

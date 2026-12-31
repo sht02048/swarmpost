@@ -1,4 +1,4 @@
-import type { Board, PendingPost } from "../board/board.ts";
+import type { Board, PlacedPost } from "../board/board.ts";
 import { HUMAN } from "../contract/index.ts";
 import { formatPost, formatSummary } from "./format.ts";
 import type { UserMessage } from "./input.ts";
@@ -62,7 +62,7 @@ export class Delivery {
     }
   }
 
-  async #deliverPost(agent: string, receiver: Receiver, pending: PendingPost): Promise<boolean> {
+  async #deliverPost(agent: string, receiver: Receiver, pending: PlacedPost): Promise<boolean> {
     const { post, room } = pending;
     const delivered = await receiver.send(formatPost(post, room));
     if (delivered) {
@@ -74,9 +74,9 @@ export class Delivery {
   async #deliverSummary(
     agent: string,
     receiver: Receiver,
-    pending: PendingPost[],
+    pending: PlacedPost[],
   ): Promise<boolean> {
-    const mustArrive = ({ post, room }: PendingPost): boolean =>
+    const mustArrive = ({ post, room }: PlacedPost): boolean =>
       post.author === HUMAN || (room.kind === "channel" && post.to.includes(agent));
     const summarized = pending.filter((entry) => !mustArrive(entry)).map(({ post }) => post);
     if (summarized.length > 0 && !(await receiver.send(formatSummary(summarized)))) {

@@ -42,7 +42,11 @@ export const supervisorStateSchema = z.enum(["running", "missing", "none"]);
 /** Whether the supervisor process of a team is there. */
 export type SupervisorState = z.infer<typeof supervisorStateSchema>;
 
-/** Limits of a team. `hours` is null when the team has no time limit. */
+/**
+ * Limits of a team. `maxAgents` counts the agents that are working or idle, without the lead.
+ * `maxTotal` counts every agent that the team has made, with the lead and those that have left.
+ * `hours` is null when the team has no time limit.
+ */
 export const teamLimitsSchema = z
   .object({
     maxAgents: z.int().positive(),
@@ -113,7 +117,7 @@ export const statusOutputSchema = z.object({
     spec: z.string().describe("Path of the team's read-only copy of the spec"),
     claudeVersion: z.string().nullable(),
     limits: teamLimitsSchema,
-    runningAgents: z.int().nonnegative(),
+    runningAgents: z.int().nonnegative().describe("Agents working or idle, with the lead"),
     totalAgents: z.int().nonnegative(),
     repo: z.string().optional(),
     baseBranch: z.string().optional(),

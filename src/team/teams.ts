@@ -11,7 +11,7 @@ import type {
 } from "../contract/index.ts";
 import { protocol } from "../contract/index.ts";
 import { type SayRequest, sendAsHuman } from "../tools/operator-access.ts";
-import { readTeamDatabase, type TeamSnapshot } from "./database.ts";
+import { isRunning, readTeamDatabase, type TeamSnapshot } from "./database.ts";
 import {
   createTeamFolder,
   deleteTeamFolder,
@@ -115,7 +115,7 @@ export function readStatus(teamsDir: string, name: string): StatusOutput {
       spec: team.spec,
       claudeVersion: snapshot?.team.claudeVersion ?? null,
       limits: manifest.limits,
-      runningAgents: agents.filter(({ state }) => state === "working" || state === "idle").length,
+      runningAgents: agents.filter(isRunning).length,
       totalAgents: agents.length,
       ...(lastSeq === undefined ? {} : { lastSeq }),
     },

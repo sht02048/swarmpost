@@ -1,6 +1,7 @@
 import type { AgentStatus, ChatOutput, ListOutput, Post, StatusOutput } from "../contract/index.ts";
 
 const NONE = "-";
+const MAX_SOUL_WIDTH = 60;
 const TERMINAL_CONTROLS = /[^\P{Cc}\n\t]/gu;
 
 function alignColumns(rows: string[][]): string {
@@ -18,6 +19,12 @@ function alignColumns(rows: string[][]): string {
     .join("\n");
 }
 
+const clean = (text: string): string => text.replaceAll(TERMINAL_CONTROLS, "");
+
+function shorten(text: string): string {
+  return text.length > MAX_SOUL_WIDTH ? `${text.slice(0, MAX_SOUL_WIDTH - 1)}…` : text;
+}
+
 function agentRow(agent: AgentStatus): string[] {
   const { input, output, cacheRead, cacheCreation } = agent.tokens;
   return [
@@ -27,6 +34,8 @@ function agentRow(agent: AgentStatus): string[] {
     agent.lastActivityAt ?? NONE,
     `$${agent.costUsd.toFixed(2)}`,
     String(input + output + cacheRead + cacheCreation),
+    agent.tools.join(", ") || NONE,
+    shorten(clean(agent.soulFirstLine)),
   ];
 }
 
@@ -41,11 +50,11 @@ export function formatStatus({ team, agents }: StatusOutput): string {
     ["Ended", team.endedAt ?? NONE],
     ["Spec", team.spec],
     ["Claude", team.claudeVersion ?? NONE],
-    ["Limits", `${maxAgents} at once, ${maxTotal} in total, ${hours ?? "no"} hours`],
+    ["Limits", `${maxAgents} at once besides lead, ${maxTotal} in total, ${hours ?? "no"} hours`],
     ["Agents", `${team.runningAgents} running, ${team.totalAgents} in total`],
     ["Last post", String(team.lastSeq ?? NONE)],
   ];
-  const header = ["AGENT", "STATE", "TOOL", "LAST ACTIVITY", "COST", "TOKENS"];
+  const header = ["AGENT", "STATE", "TOOL", "LAST ACTIVITY", "COST", "TOKENS", "TOOLS", "SOUL"];
   return [
     alignColumns(lines),
     ...(agents.length === 0 ? [] : ["", alignColumns([header, ...agents.map(agentRow)])]),
@@ -56,9 +65,7 @@ function formatPost(post: Post): string {
   const receivers = post.to.length === 0 ? "all" : post.to.join(", ");
   const answers = post.reply_to === null ? "" : `, answers ${post.reply_to}`;
   const lines = [post.body, ...post.attachments.map((path) => `Attachment: ${path}`)]
-    .join("\n")
-    .replaceAll(TERMINAL_CONTROLS, "")
-    .split("\n")
+    .flatMap((text) => clean(text).split("\n"))
     .map((line) => `  ${line}`);
   return [
     `${post.seq}  ${post.room}  ${post.author} → ${receivers}  ${post.createdAt}${answers}`,

@@ -49,7 +49,12 @@ describe("the board server", () => {
   }
 
   it("offers the board tools and none that asks a human", async () => {
-    expect(await lead.toolNames()).toEqual(["open_room", "read", "rooms", "send"]);
+    const everyone = ["done", "open_room", "read", "rooms", "send"];
+
+    expect(await builder.toolNames()).toEqual(everyone);
+    expect(await lead.toolNames()).toEqual(
+      [...everyone, "create_channel", "retire", "spawn"].toSorted(),
+    );
   });
 
   it("takes the author from the token, whatever the input says", async () => {

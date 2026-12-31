@@ -2,7 +2,8 @@ import type { z } from "zod";
 
 import { TeamDatabase } from "./database.ts";
 import { openTeamFolder, type TeamFolder } from "./folder.ts";
-import { type AgentPlan, Supervisor } from "./supervisor.ts";
+import type { AgentPlan } from "./roster.ts";
+import { Supervisor } from "./supervisor.ts";
 import { READY, type supervisorModeSchema } from "./supervisor-launch.ts";
 import { holdSupervisorLock } from "./supervisor-lock.ts";
 

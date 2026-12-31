@@ -92,6 +92,9 @@ const agentRowSchema = z
 export type TeamRecord = z.infer<typeof teamRowSchema>;
 export type AgentRecord = z.infer<typeof agentRowSchema>;
 
+export const isRunning = ({ state }: Pick<AgentRecord, "state">): boolean =>
+  state === "working" || state === "idle";
+
 export interface NewAgent {
   name: string;
   sessionId: string;
@@ -186,6 +189,10 @@ export class TeamDatabase implements Disposable {
          VALUES (?, ?, ?, ?, 'working')`,
       )
       .run(agent.name, agent.sessionId, agent.soulFirstLine, JSON.stringify(agent.tools));
+  }
+
+  removeAgent(name: string): void {
+    this.#database.prepare("DELETE FROM agents WHERE name = ?").run(name);
   }
 
   setAgentActivity(name: string, activity: AgentActivity): void {

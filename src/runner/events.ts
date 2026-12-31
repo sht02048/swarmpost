@@ -61,6 +61,10 @@ export class ActivityTracker {
     tokens: { input: 0, output: 0, cacheRead: 0, cacheCreation: 0 },
   };
 
+  get isWorking(): boolean {
+    return this.#activity.state === "working";
+  }
+
   receiveInput(): AgentActivity {
     this.#activity.state = "working";
     return this.#current();

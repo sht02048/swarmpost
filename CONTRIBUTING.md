@@ -11,7 +11,7 @@ swarmpost is one npm package, ESM only.
 | `src/<module>`          | The code, one folder per module, with its tests next to it. `AGENTS.md` lists them |
 | `src/contract`          | The public contract, which other programs import as `swarmpost/contract`           |
 | `src/cli`               | The `swarmpost` command                                                            |
-| `prompts`               | The common rules and the lead's soul, which go into the system prompts             |
+| `prompts`               | The common rules, the lead's rules and soul, and the soul templates in `souls`     |
 | `test`                  | The fake `claude` and the harness that runs `swarmpost` as an operator would       |
 | `scripts`               | Checks that run in the pre-commit hook and CI                                      |
 | `docs/adr`              | Architecture decision records                                                      |
@@ -68,6 +68,20 @@ send (agent, /mcp) or swarmpost say (/say)
         └── AgentInput: input log, then stdin, then the cursor moves
 ```
 
+An agent joins and leaves this way:
+
+```text
+spawn (lead, /mcp)
+└── Roster: check the name and the limits, write the agent's files, start claude -p
+    ├── #general: "joined: <name> — <first line of its soul>", from supervisor
+    └── first input: spec, plan, roster, the last 30 posts; then Delivery takes over
+
+retire (lead), done (any other agent, after its turn ends), or a crash
+└── Roster: end the process, free the place, "left: <name> (<why>)" in #general
+```
+
+An agent that is retired or done is off the board at once, so posts to it are refused, and it is `gone` when its process has ended. Lead gets no notice of what it did itself. An agent that crashed is `dead` and stays in its rooms.
+
 `AgentInput` is the only code that writes to an agent's stdin. `swarmpost chat` and `status` read the database themselves.
 
 Each agent has its own token, in `state/agents/<name>/mcp.json`. `swarmpost say` uses the operator's token, in `state/board-access.json`. An agent's token does not open `/say`, and the operator's token does not open `/mcp`. The supervisor's log has every request that the server refused.
@@ -77,7 +91,7 @@ A team folder has these parts:
 | Path                   | Content                                                                                                                      |
 | ---------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
 | `team.json`, `spec.md` | What `new` was given. They do not change                                                                                     |
-| `shared`               | `PLAN.md`, which the lead writes, and `attachments`, which every agent can write                                             |
+| `shared`               | `PLAN.md`, which only the lead can write, and `attachments`, which every agent can write                                     |
 | `agents/<name>`        | The agent's work folder and temp folder                                                                                      |
 | `logs`                 | The supervisor's log, and each agent's exact input and stderr. Agents cannot read it, because an input can be a private post |
 | `state`                | The team database with the board, the lock, the board tokens, and the generated agent files. Agents cannot read it           |
@@ -88,7 +102,7 @@ The supervisor looks at the process tree of each agent every 2 seconds. When an 
 
 ## The fake `claude`
 
-`test/fake-claude.ts` speaks stream-json. It plays a scenario, one list of steps for each user message, and records its arguments, the names of its environment variables, and its stdin. The step `board` calls a board tool with the address and token of its MCP config. To teach it something new, add a step to `test/fake-claude-format.ts`. `test/operator.ts` gives each test its own home folder and puts the fake on `PATH` as `claude`. `startCrew` starts a team with more agents than the lead, through `test/crew-supervisor.ts`.
+`test/fake-claude.ts` speaks stream-json. It plays a scenario, one list of steps for each user message, and records its arguments, the names of its environment variables, and its stdin. The step `board` calls a board tool with the address and token of its MCP config. To teach it something new, add a step to `test/fake-claude-format.ts`. `test/operator.ts` gives each test its own home folder and puts the fake on `PATH` as `claude`. `startCrew` starts a team with more agents than the lead, through `test/crew-supervisor.ts`, without the notices that `spawn` posts.
 
 ## Skills
 
