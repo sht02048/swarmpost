@@ -264,6 +264,7 @@ export class Roster {
     const { database, server, delivery, stop } = this.#services;
     const cause = await process.exited;
     const stopped = this.#ending || stop.aborted;
+    const crashed = !this.#departures.has(name);
     delivery.detach(name);
     await server.dismiss(name);
     await process.end();
@@ -274,7 +275,8 @@ export class Roster {
       return;
     }
     database.updateTeamState();
-    const { why, knownTo } = departure ?? { why: `dead: ${cause}`, knownTo: [] };
+    const { why, knownTo } =
+      departure === undefined || crashed ? { why: `dead: ${cause}`, knownTo: [] } : departure;
     this.#announce(`left: ${name} (${toOneLine(why)})`, knownTo);
   }
 

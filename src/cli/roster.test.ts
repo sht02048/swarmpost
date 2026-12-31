@@ -104,26 +104,42 @@ describe.concurrent("done", () => {
     await using operator = new Operator({
       peers: {
         "tester-1": {
-          turns: [[], [{ do: "board", tool: "done", input: { summary: "tested" } }, ...LONG_TURN]],
+          turns: [
+            [],
+            [
+              { do: "board", tool: "done", input: { summary: "tested" } },
+              { do: "board", tool: "send", input: { to: ["watcher"], body: "bye" } },
+              { do: "board", tool: "open_room", input: { members: ["lead"], name: "ghosts" } },
+              ...LONG_TURN,
+            ],
+          ],
         },
       },
     });
     await using lead = await openLead(operator);
+    await lead.call("spawn", { name: "watcher", soul: SOUL });
     await lead.call("spawn", { name: "tester-1", soul: SOUL });
     await lead.call("send", { to: ["tester-1"], body: "test it" });
-    await waitFor("done", async () => operator.records().find(({ kind }) => kind === "board"));
+    const calls = await waitFor("the calls of tester-1", async () => {
+      const records = operator.records().filter((record) => record.kind === "board");
+      return records.length === 3 ? records : undefined;
+    });
 
     const post = await lead.call("send", { to: ["tester-1"], body: "one more" });
     const said = await operator.run("say", "hello", "one more", "--to", "tester-1");
     const { agents } = await operator.status("hello");
     await lead.call("retire", { name: "tester-1", reason: "too slow" });
 
+    expect(calls.map(({ isError }) => isError)).toEqual([false, true, true]);
+    expect(calls[1]?.text).toContain("You have left the team");
     expect(post).toMatchObject({ isError: true, text: "There is no agent named tester-1." });
     expect(said).toMatchObject({ status: 1, stderr: "There is no agent named tester-1.\n" });
-    expect(agents[1]?.state).toBe("working");
-    expect((await operator.status("hello")).agents[1]?.state).toBe("gone");
+    expect(agents[2]?.state).toBe("working");
+    expect((await operator.status("hello")).agents[2]?.state).toBe("gone");
+    const { rooms } = await operator.chat("hello");
+    expect(rooms.filter(({ members }) => members.includes("tester-1"))).toEqual([]);
     expect(await contentsFor(operator, "lead", 1)).toEqual([
-      notice(3, "left: tester-1 (done: tested)"),
+      notice(4, "left: tester-1 (done: tested)"),
     ]);
   });
 

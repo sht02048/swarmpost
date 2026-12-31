@@ -98,6 +98,7 @@ export class Board implements Disposable {
 
   openRoom(author: string, members: string[], name: string | undefined): Room {
     return this.#transaction(() => {
+      this.#requireAuthor(author);
       const others = without(members, author);
       if (name === undefined) {
         return this.#roomOfExactly(author, others);
@@ -117,6 +118,7 @@ export class Board implements Disposable {
 
   createChannel(author: string, name: string, members: string[] | undefined): Room {
     return this.#transaction(() => {
+      this.#requireAuthor(author);
       if (this.#findRoom(name) !== undefined) {
         throw new BoardError(`There is already a channel named ${name}. Choose another name.`);
       }
@@ -193,6 +195,7 @@ export class Board implements Disposable {
 
   #store(draft: NewPost): { post: Post; recipients: string[] } {
     const { author, replyTo } = draft;
+    this.#requireAuthor(author);
     const named = without(draft.to ?? [], author);
     const room =
       draft.room === undefined
@@ -289,10 +292,22 @@ export class Board implements Disposable {
       .map(toName);
   }
 
+  #isAgent(name: string): boolean {
+    return (
+      this.#database.prepare("SELECT 1 FROM delivery_cursors WHERE agent = ?").get(name) !==
+      undefined
+    );
+  }
+
+  #requireAuthor(name: string): void {
+    if (!OUTSIDERS.includes(name) && !this.#isAgent(name)) {
+      throw new BoardError("You have left the team, so you cannot post any more.");
+    }
+  }
+
   #requireAgents(names: string[]): void {
-    const agents = this.#database.prepare("SELECT 1 FROM delivery_cursors WHERE agent = ?");
     for (const name of names) {
-      if (agents.get(name) === undefined) {
+      if (!this.#isAgent(name)) {
         throw new BoardError(`There is no agent named ${name}.`);
       }
     }
