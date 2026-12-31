@@ -1,21 +1,26 @@
 import { readFileSync } from "node:fs";
 
 import { type AgentFolder, readSpec, type TeamFolder } from "./folder.ts";
+import type { AgentPlan } from "./supervisor.ts";
 
 export const LEAD = "lead";
 
 const readPrompt = (name: string): string =>
   readFileSync(new URL(`../../prompts/${name}.md`, import.meta.url), "utf8").trim();
 
-export function readLeadSoul(): string {
-  return readPrompt("lead");
+export function planLead(team: TeamFolder): AgentPlan {
+  return {
+    name: LEAD,
+    soul: readPrompt("lead"),
+    createFirstInput: (folder) => createFirstInput(team, folder),
+  };
 }
 
 export function createSystemPrompt(soul: string): string {
   return `${readPrompt("common-rules")}\n\n# Your soul\n\n${soul}\n`;
 }
 
-export function createFirstInput(team: TeamFolder, folder: AgentFolder): string {
+function createFirstInput(team: TeamFolder, folder: AgentFolder): string {
   return `This is the whole spec. A read-only copy is at ${team.spec}.
 
 <spec>

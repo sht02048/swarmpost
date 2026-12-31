@@ -1,7 +1,16 @@
 import { setTimeout as delay } from "node:timers/promises";
 
-import type { ListOutput, StatusOutput, SupervisorState, TeamState } from "../contract/index.ts";
+import { readBoard, readLastSeq } from "../board/tables.ts";
+import type {
+  ChatOutput,
+  ListOutput,
+  Posted,
+  StatusOutput,
+  SupervisorState,
+  TeamState,
+} from "../contract/index.ts";
 import { protocol } from "../contract/index.ts";
+import { type SayRequest, sendAsHuman } from "../tools/operator-access.ts";
 import { readTeamDatabase, type TeamSnapshot } from "./database.ts";
 import {
   createTeamFolder,
@@ -92,6 +101,7 @@ export function readStatus(teamsDir: string, name: string): StatusOutput {
   const manifest = readManifest(team);
   const { snapshot, supervisor } = readTeam(team);
   const agents = snapshot?.agents ?? [];
+  const lastSeq = readLastSeq(team.database);
   return {
     protocol,
     team: {
@@ -107,6 +117,7 @@ export function readStatus(teamsDir: string, name: string): StatusOutput {
       limits: manifest.limits,
       runningAgents: agents.filter(({ state }) => state === "working" || state === "idle").length,
       totalAgents: agents.length,
+      ...(lastSeq === undefined ? {} : { lastSeq }),
     },
     agents: agents.map((agent) => ({
       name: agent.name,
@@ -119,6 +130,27 @@ export function readStatus(teamsDir: string, name: string): StatusOutput {
       tokens: agent.tokens,
     })),
   };
+}
+
+export function readChat(teamsDir: string, name: string, after: number): ChatOutput {
+  const board = readBoard(requireTeam(teamsDir, name).database, after);
+  return { protocol, posts: board?.posts ?? [], rooms: board?.rooms ?? [] };
+}
+
+export async function sayToTeam(
+  teamsDir: string,
+  name: string,
+  request: SayRequest,
+): Promise<Posted> {
+  const team = requireTeam(teamsDir, name);
+  if (readTeam(team).supervisor !== "running") {
+    throw new OperatorError(`Team ${name} is not running, so nobody would get this.`);
+  }
+  const answer = await sendAsHuman(team.boardAccess, request);
+  if ("error" in answer) {
+    throw new OperatorError(answer.error);
+  }
+  return answer;
 }
 
 export function listTeams(teamsDir: string): ListOutput {

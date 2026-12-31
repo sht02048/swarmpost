@@ -2,11 +2,13 @@ import { readFileSync } from "node:fs";
 import { basename, extname } from "node:path";
 import { parseArgs, type ParseArgsOptionsConfig } from "node:util";
 
-import { type TeamLimits, teamNameSchema } from "../contract/index.ts";
+import { postBodySchema, type TeamLimits, teamNameSchema } from "../contract/index.ts";
 import type { Config } from "../team/config.ts";
 import type { NewTeam } from "../team/folder.ts";
+import { LEAD } from "../team/lead.ts";
 import { describeError } from "../team/operator-error.ts";
 import { pickTeamName } from "../team/teams.ts";
+import type { SayRequest } from "../tools/operator-access.ts";
 import { UsageError } from "./usage-error.ts";
 
 const JSON_OPTION = { json: { type: "boolean", default: false } } as const;
@@ -157,6 +159,37 @@ export function parseStop(args: string[]): { json: boolean; name: string; now: b
     now: { type: "boolean", default: false },
   });
   return { json: values.json, name: readTeamName(positionals), now: values.now };
+}
+
+export function parseChat(args: string[]): { json: boolean; name: string; after: number } {
+  const { values, positionals } = parse(args, {
+    ...JSON_OPTION,
+    after: { type: "string", default: "0" },
+  });
+  if (!/^\d+$/.test(values.after) || !Number.isSafeInteger(Number(values.after))) {
+    throw new UsageError("--after must be the number of a post, or 0.");
+  }
+  return { json: values.json, name: readTeamName(positionals), after: Number(values.after) };
+}
+
+export function parseSay(args: string[]): { json: boolean; name: string; request: SayRequest } {
+  const { values, positionals } = parse(args, {
+    ...JSON_OPTION,
+    to: { type: "string" },
+    room: { type: "string" },
+  });
+  const [name, body, ...rest] = positionals;
+  if (name === undefined || body === undefined || rest.length > 0) {
+    throw new UsageError('Give the name of one team and the text in quotes: say <team> "<text>".');
+  }
+  if (values.to !== undefined && values.room !== undefined) {
+    throw new UsageError("Give --to or --room, not both.");
+  }
+  if (!postBodySchema.safeParse(body).success) {
+    throw new UsageError("The text must have 1 to 2,000 characters.");
+  }
+  const target = values.room === undefined ? { to: [values.to ?? LEAD] } : { room: values.room };
+  return { json: values.json, name, request: { body, ...target } };
 }
 
 export function parseList(args: string[]): { json: boolean } {

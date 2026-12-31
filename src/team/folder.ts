@@ -34,6 +34,7 @@ export interface TeamFolder {
   supervisorLog: string;
   state: string;
   database: string;
+  boardAccess: string;
   supervisorLock: string;
 }
 
@@ -41,6 +42,7 @@ export interface AgentFolder {
   work: string;
   temporary: string;
   settings: string;
+  mcpConfig: string;
   systemPrompt: string;
   inputLog: string;
   errorLog: string;
@@ -68,6 +70,7 @@ export function openTeamFolder(root: string): TeamFolder {
     supervisorLog: join(logs, "supervisor.log"),
     state,
     database: join(state, "team.db"),
+    boardAccess: join(state, "board-access.json"),
     supervisorLock: join(state, "supervisor.lock"),
   };
 }
@@ -79,6 +82,7 @@ export function agentFolder(team: TeamFolder, agent: string): AgentFolder {
     work: join(own, "work"),
     temporary: join(own, "tmp"),
     settings: join(generated, "settings.json"),
+    mcpConfig: join(generated, "mcp.json"),
     systemPrompt: join(generated, "system-prompt.md"),
     inputLog: join(team.logs, `${agent}.input.jsonl`),
     errorLog: join(team.logs, `${agent}.stderr.log`),

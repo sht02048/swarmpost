@@ -1,16 +1,32 @@
-import { type CleanOutput, protocol, type TeamOutput, type TeamState } from "../contract/index.ts";
+import {
+  type CleanOutput,
+  protocol,
+  type SayOutput,
+  type TeamOutput,
+  type TeamState,
+} from "../contract/index.ts";
 import { loadConfig } from "../team/config.ts";
 import { OperatorError } from "../team/operator-error.ts";
 import {
   cleanTeam,
   createTeam,
   listTeams,
+  readChat,
   readStatus,
+  sayToTeam,
   startTeam,
   stopTeamNow,
 } from "../team/teams.ts";
-import { parseList, parseNew, parseStart, parseStop, parseTeam } from "./arguments.ts";
-import { formatList, formatStatus } from "./format.ts";
+import {
+  parseChat,
+  parseList,
+  parseNew,
+  parseSay,
+  parseStart,
+  parseStop,
+  parseTeam,
+} from "./arguments.ts";
+import { formatChat, formatList, formatStatus } from "./format.ts";
 
 interface Command {
   summary: string;
@@ -56,6 +72,19 @@ function runStatus(args: string[]): void {
   print(json, output, formatStatus(output));
 }
 
+function runChat(args: string[]): void {
+  const { json, name, after } = parseChat(args);
+  const output = readChat(loadConfig().teamsDir, name, after);
+  print(json, output, formatChat(output));
+}
+
+async function runSay(args: string[]): Promise<void> {
+  const { json, name, request } = parseSay(args);
+  const post = await sayToTeam(loadConfig().teamsDir, name, request);
+  const output: SayOutput = { protocol, post };
+  print(json, output, `Posted ${post.seq} in ${post.room}.`);
+}
+
 async function runStop(args: string[]): Promise<void> {
   const { json, name, now } = parseStop(args);
   if (!now) {
@@ -93,12 +122,20 @@ export const COMMANDS = new Map<string, Command>([
   ],
   ["list", { summary: "List your teams", usage: "list", run: runList }],
   ["status", { summary: "Show a team and its agents", usage: "status <team>", run: runStatus }],
-  ["chat", { summary: "Read the posts on a team's board (not implemented yet)", usage: "chat" }],
+  [
+    "chat",
+    {
+      summary: "Read the posts on a team's board",
+      usage: "chat <team> [--after <n>]",
+      run: runChat,
+    },
+  ],
   [
     "say",
     {
-      summary: "Send a human message to the lead, an agent, or a room (not implemented yet)",
-      usage: "say",
+      summary: "Send a human message to the lead, an agent, or a room",
+      usage: 'say <team> "<text>" [--to <name> | --room <room>]',
+      run: runSay,
     },
   ],
   ["stop", { summary: "Stop a team at once", usage: "stop <team> --now", run: runStop }],

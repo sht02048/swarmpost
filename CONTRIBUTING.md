@@ -54,19 +54,33 @@ node src/cli/main.ts --help
 ```text
 swarmpost start
 ├── supervisor-main (detached; holds state/supervisor.lock while it lives)
+│   ├── board server on 127.0.0.1 (/mcp for agents, /say for the operator)
 │   └── claude -p (the supervisor ends it with every process it started)
 └── caffeinate -w <supervisor pid>
 ```
 
+A post takes this way:
+
+```text
+send (agent, /mcp) or swarmpost say (/say)
+└── Board.post: seq, room, author from the token, recipients
+    └── Delivery: for each recipient, the posts after its delivery cursor
+        └── AgentInput: input log, then stdin, then the cursor moves
+```
+
+`AgentInput` is the only code that writes to an agent's stdin. `swarmpost chat` and `status` read the database themselves.
+
+Each agent has its own token, in `state/agents/<name>/mcp.json`. `swarmpost say` uses the operator's token, in `state/board-access.json`. An agent's token does not open `/say`, and the operator's token does not open `/mcp`. The supervisor's log has every request that the server refused.
+
 A team folder has these parts:
 
-| Path                   | Content                                                                           |
-| ---------------------- | --------------------------------------------------------------------------------- |
-| `team.json`, `spec.md` | What `new` was given. They do not change                                          |
-| `shared`               | `PLAN.md`, which the lead writes, and `attachments`, which every agent can write  |
-| `agents/<name>`        | The agent's work folder and temp folder                                           |
-| `logs`                 | The supervisor's log, and each agent's exact input and stderr                     |
-| `state`                | The team database, the lock, and the generated agent files. Agents cannot read it |
+| Path                   | Content                                                                                                                      |
+| ---------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| `team.json`, `spec.md` | What `new` was given. They do not change                                                                                     |
+| `shared`               | `PLAN.md`, which the lead writes, and `attachments`, which every agent can write                                             |
+| `agents/<name>`        | The agent's work folder and temp folder                                                                                      |
+| `logs`                 | The supervisor's log, and each agent's exact input and stderr. Agents cannot read it, because an input can be a private post |
+| `state`                | The team database with the board, the lock, the board tokens, and the generated agent files. Agents cannot read it           |
 
 The lock is an SQLite file with an open exclusive transaction. The operating system frees it when the supervisor dies, so `status` does not take another process with the same pid for the supervisor.
 
@@ -74,7 +88,7 @@ The supervisor looks at the process tree of each agent every 2 seconds. When an 
 
 ## The fake `claude`
 
-`test/fake-claude.ts` speaks stream-json. It plays a scenario, one list of steps for each user message, and records its arguments, the names of its environment variables, and its stdin. To teach it something new, add a step to `test/fake-claude-format.ts`. `test/operator.ts` gives each test its own home folder and puts the fake on `PATH` as `claude`.
+`test/fake-claude.ts` speaks stream-json. It plays a scenario, one list of steps for each user message, and records its arguments, the names of its environment variables, and its stdin. The step `board` calls a board tool with the address and token of its MCP config. To teach it something new, add a step to `test/fake-claude-format.ts`. `test/operator.ts` gives each test its own home folder and puts the fake on `PATH` as `claude`. `startCrew` starts a team with more agents than the lead, through `test/crew-supervisor.ts`.
 
 ## Skills
 

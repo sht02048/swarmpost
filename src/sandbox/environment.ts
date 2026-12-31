@@ -9,7 +9,6 @@ const INHERITED_VARIABLES = [
   "LC_CTYPE",
   "LOGNAME",
   "NODE_EXTRA_CA_CERTS",
-  "NO_PROXY",
   "PATH",
   "SHELL",
   "SSL_CERT_DIR",
@@ -19,9 +18,9 @@ const INHERITED_VARIABLES = [
   "USER",
   "https_proxy",
   "http_proxy",
-  "no_proxy",
 ];
 
+const BOARD_HOST = "127.0.0.1";
 const LOGIN_VARIABLES = ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"];
 const TOKEN_VARIABLE = "CLAUDE_CODE_OAUTH_TOKEN";
 
@@ -36,12 +35,20 @@ function pick(names: string[]): Record<string, string> {
   );
 }
 
+function reachBoardDirectly(): Record<string, string> {
+  const { NO_PROXY: upper, no_proxy: lower } = process.env;
+  const addBoard = (exceptions: string | undefined): string =>
+    exceptions ? `${exceptions},${BOARD_HOST}` : BOARD_HOST;
+  return { NO_PROXY: addBoard(upper || lower), no_proxy: addBoard(lower || upper) };
+}
+
 export function createAgentEnvironment(
   temporaryDirectory: string,
   subscriptionToken: string | undefined,
 ): Record<string, string> {
   return {
     ...pick(INHERITED_VARIABLES),
+    ...reachBoardDirectly(),
     ...(subscriptionToken === undefined
       ? pick(CREDENTIAL_VARIABLES)
       : { [TOKEN_VARIABLE]: subscriptionToken }),

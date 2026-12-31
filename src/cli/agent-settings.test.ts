@@ -1,7 +1,8 @@
-import { readFileSync } from "node:fs";
+import { readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
+import { readBoardAddress } from "../../test/board-client.ts";
 import { Operator } from "../../test/operator.ts";
 import { agentSettingsSchema } from "../contract/index.ts";
 
@@ -24,6 +25,7 @@ describe.concurrent("the settings of the lead", () => {
       join(operator.home, ".claude"),
       join(operator.configDir, "secrets"),
       join(operator.teamsDir, "hello/state"),
+      join(operator.teamsDir, "hello/logs"),
     ]) {
       expect(permissions.deny).toContain(`Read(/${directory}/**)`);
       expect(sandbox.filesystem.denyRead).toContain(directory);
@@ -54,6 +56,24 @@ describe.concurrent("the settings of the lead", () => {
       `Edit(/${team}/shared/attachments/**)`,
       `Edit(/${team}/shared/PLAN.md)`,
     ]);
+  });
+
+  it("open the board tools, with the token in a file that the lead cannot read", async () => {
+    await using operator = new Operator();
+
+    const { permissions, sandbox } = await startAndReadSettings(operator);
+
+    const args = operator.starts()[0]?.args ?? [];
+    const path = args[args.indexOf("--mcp-config") + 1] ?? "";
+    const { url, headers } = readBoardAddress(path);
+    const state = join(operator.teamsDir, "hello/state");
+    expect(permissions.allow).toContain("mcp__board__*");
+    expect(url).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/mcp$/);
+    expect(headers["Authorization"]).toMatch(/^Bearer \S{40,}$/);
+    expect(path.startsWith(`${state}/`)).toBe(true);
+    expect(statSync(path).mode & 0o077).toBe(0);
+    expect(permissions.deny).toContain(`Read(/${state}/**)`);
+    expect(sandbox.filesystem.denyRead).toContain(state);
   });
 
   it("deny force pushes, gh, and the tools that reach other sessions or a human", async () => {

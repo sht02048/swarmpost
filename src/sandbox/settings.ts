@@ -19,7 +19,7 @@ const DENIED_COMMANDS = [
 ];
 
 const DENIED_TOOLS = ["AskUserQuestion", "ListAgents", "SendMessage"];
-const ALLOWED_TOOLS = ["Agent", "Bash", "Read", "WebFetch", "WebSearch"];
+const ALLOWED_TOOLS = ["Agent", "Bash", "Read", "WebFetch", "WebSearch", "mcp__board__*"];
 const HOME_CREDENTIAL_DIRECTORIES = [".ssh", ".claude", ".config/gh"];
 const HOME_CREDENTIAL_FILES = [".claude.json", ".git-credentials", ".netrc"];
 

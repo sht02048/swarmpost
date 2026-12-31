@@ -2,10 +2,9 @@ import { type ChildProcess, spawn } from "node:child_process";
 import { once } from "node:events";
 import { closeSync, openSync } from "node:fs";
 import { createInterface } from "node:readline";
-import type { Writable } from "node:stream";
 import { setTimeout as delay } from "node:timers/promises";
 
-import { createUserMessage, deliver } from "../delivery/input.ts";
+import { AgentInput, type UserMessage } from "../delivery/input.ts";
 import type { AgentActivity } from "../team/database.ts";
 import type { AgentFolder } from "../team/folder.ts";
 import { describeError } from "../team/operator-error.ts";
@@ -34,6 +33,8 @@ function createArguments({ sessionId, folder }: AgentLaunch): string[] {
     sessionId,
     "--settings",
     folder.settings,
+    "--mcp-config",
+    folder.mcpConfig,
     "--setting-sources=",
     "--strict-mcp-config",
     "--append-system-prompt-file",
@@ -44,14 +45,13 @@ function createArguments({ sessionId, folder }: AgentLaunch): string[] {
 export class AgentProcess {
   readonly exited: Promise<string>;
   readonly #child: ChildProcess;
-  readonly #stdin: Writable;
-  readonly #inputLog: string;
+  readonly #input: AgentInput;
   readonly #tree: ProcessTree | undefined;
   readonly #tracker = new ActivityTracker();
   readonly #onActivity: (activity: AgentActivity) => void;
+  #ended: Promise<void> | undefined;
 
   constructor(launch: AgentLaunch, onActivity: (activity: AgentActivity) => void) {
-    this.#inputLog = launch.folder.inputLog;
     this.#onActivity = onActivity;
     const errorLog = openSync(launch.folder.errorLog, "a", 0o600);
     this.#child = spawn(launch.command, createArguments(launch), {
@@ -70,8 +70,7 @@ export class AgentProcess {
     if (stdin === null || stdout === null) {
       throw new Error("The agent has no stdin or stdout");
     }
-    this.#stdin = stdin;
-    stdin.on("error", (error) => console.error(`stdin: ${error.message}`));
+    this.#input = new AgentInput(stdin, launch.folder.inputLog);
     createInterface({ input: stdout }).on("line", (line) => {
       const activity = this.#tracker.readLine(line);
       if (activity !== undefined) {
@@ -80,12 +79,17 @@ export class AgentProcess {
     });
   }
 
-  async send(content: string): Promise<void> {
+  send(message: UserMessage): Promise<boolean> {
     this.#onActivity(this.#tracker.receiveInput());
-    await deliver({ stdin: this.#stdin, log: this.#inputLog }, createUserMessage(content));
+    return this.#input.send(message);
   }
 
-  async end(): Promise<void> {
+  end(): Promise<void> {
+    this.#ended ??= this.#endEverything();
+    return this.#ended;
+  }
+
+  async #endEverything(): Promise<void> {
     try {
       await this.#tree?.end();
     } catch (error) {
