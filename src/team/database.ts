@@ -5,7 +5,6 @@ import { z } from "zod";
 import {
   type AgentState,
   agentStateSchema,
-  type TeamState,
   teamStateSchema,
   type TokenUsage,
 } from "../contract/index.ts";
@@ -167,8 +166,11 @@ export class TeamDatabase implements Disposable {
     this.#database.prepare("UPDATE team SET claude_version = ?").run(version);
   }
 
-  setTeamState(state: TeamState): void {
-    this.#database.prepare("UPDATE team SET state = ?").run(state);
+  updateTeamState(): void {
+    this.#database.exec(
+      `UPDATE team SET state =
+       CASE WHEN EXISTS (SELECT 1 FROM agents WHERE state = 'working') THEN 'working' ELSE 'idle' END`,
+    );
   }
 
   endTeam(state: "finished" | "stopped" | "failed", failure: string | null): void {
@@ -191,7 +193,7 @@ export class TeamDatabase implements Disposable {
       .prepare(
         `UPDATE agents SET state = ?, current_tool = ?, last_activity_at = ?, cost_usd = ?,
          input_tokens = ?, output_tokens = ?, cache_read_tokens = ?, cache_creation_tokens = ?
-         WHERE name = ?`,
+         WHERE name = ? AND state NOT IN ('gone', 'dead')`,
       )
       .run(
         activity.state,

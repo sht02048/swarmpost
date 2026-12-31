@@ -43,3 +43,18 @@ export const agentSettingsSchema = z.strictObject({
 
 /** The Claude Code settings that swarmpost generates for one agent. */
 export type AgentSettings = z.infer<typeof agentSettingsSchema>;
+
+/** The Claude Code MCP config that swarmpost generates for one agent. It holds the agent's token. */
+export const agentMcpConfigSchema = z.strictObject({
+  mcpServers: z.strictObject({
+    board: z.strictObject({
+      type: z.literal("http"),
+      url: z.url(),
+      headers: z.strictObject({ Authorization: z.string().startsWith("Bearer ") }),
+      alwaysLoad: z.literal(true),
+    }),
+  }),
+});
+
+/** The Claude Code MCP config that swarmpost generates for one agent. */
+export type AgentMcpConfig = z.infer<typeof agentMcpConfigSchema>;

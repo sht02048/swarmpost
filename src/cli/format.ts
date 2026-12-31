@@ -1,6 +1,7 @@
-import type { AgentStatus, ListOutput, StatusOutput } from "../contract/index.ts";
+import type { AgentStatus, ChatOutput, ListOutput, Post, StatusOutput } from "../contract/index.ts";
 
 const NONE = "-";
+const TERMINAL_CONTROLS = /[^\P{Cc}\n\t]/gu;
 
 function alignColumns(rows: string[][]): string {
   const widths = rows.reduce<number[]>(
@@ -42,12 +43,31 @@ export function formatStatus({ team, agents }: StatusOutput): string {
     ["Claude", team.claudeVersion ?? NONE],
     ["Limits", `${maxAgents} at once, ${maxTotal} in total, ${hours ?? "no"} hours`],
     ["Agents", `${team.runningAgents} running, ${team.totalAgents} in total`],
+    ["Last post", String(team.lastSeq ?? NONE)],
   ];
   const header = ["AGENT", "STATE", "TOOL", "LAST ACTIVITY", "COST", "TOKENS"];
   return [
     alignColumns(lines),
     ...(agents.length === 0 ? [] : ["", alignColumns([header, ...agents.map(agentRow)])]),
   ].join("\n");
+}
+
+function formatPost(post: Post): string {
+  const receivers = post.to.length === 0 ? "all" : post.to.join(", ");
+  const answers = post.reply_to === null ? "" : `, answers ${post.reply_to}`;
+  const lines = [post.body, ...post.attachments.map((path) => `Attachment: ${path}`)]
+    .join("\n")
+    .replaceAll(TERMINAL_CONTROLS, "")
+    .split("\n")
+    .map((line) => `  ${line}`);
+  return [
+    `${post.seq}  ${post.room}  ${post.author} → ${receivers}  ${post.createdAt}${answers}`,
+    ...lines,
+  ].join("\n");
+}
+
+export function formatChat({ posts }: ChatOutput): string {
+  return posts.length === 0 ? "There are no posts." : posts.map(formatPost).join("\n\n");
 }
 
 export function formatList({ teams }: ListOutput): string {

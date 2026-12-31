@@ -5,19 +5,46 @@ export interface UserMessage {
   type: "user";
   message: { role: "user"; content: string };
   parent_tool_use_id: null;
+  priority?: "now";
+  origin?: { kind: "human" };
 }
 
-export interface AgentInput {
-  stdin: Writable;
-  log: string;
+export function createUserMessage(
+  content: string,
+  options: Pick<UserMessage, "priority" | "origin"> = {},
+): UserMessage {
+  return {
+    type: "user",
+    message: { role: "user", content },
+    parent_tool_use_id: null,
+    ...options,
+  };
 }
 
-export function createUserMessage(content: string): UserMessage {
-  return { type: "user", message: { role: "user", content }, parent_tool_use_id: null };
-}
+export class AgentInput {
+  readonly #stdin: Writable;
+  readonly #log: string;
+  #last: Promise<unknown> = Promise.resolve();
 
-export async function deliver(input: AgentInput, message: UserMessage): Promise<void> {
-  const line = `${JSON.stringify(message)}\n`;
-  await appendFile(input.log, line, { mode: 0o600 });
-  input.stdin.write(line);
+  constructor(stdin: Writable, log: string) {
+    this.#stdin = stdin;
+    this.#log = log;
+    stdin.on("error", (error) => console.error(`stdin: ${error.message}`));
+  }
+
+  send(message: UserMessage): Promise<boolean> {
+    const sent = this.#last.then(() => this.#write(`${JSON.stringify(message)}\n`));
+    this.#last = sent.catch(() => undefined);
+    return sent;
+  }
+
+  async #write(line: string): Promise<boolean> {
+    if (!this.#stdin.writable) {
+      return false;
+    }
+    await appendFile(this.#log, line, { mode: 0o600 });
+    return new Promise((resolve) => {
+      this.#stdin.write(line, (error) => resolve(error == null));
+    });
+  }
 }

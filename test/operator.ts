@@ -1,9 +1,11 @@
-import { execFile } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import {
   chmodSync,
+  closeSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
+  openSync,
   readFileSync,
   realpathSync,
   rmSync,
@@ -13,11 +15,20 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
+import { z } from "zod";
 
-import { listOutputSchema, type StatusOutput, statusOutputSchema } from "../src/contract/index.ts";
+import {
+  type ChatOutput,
+  chatOutputSchema,
+  listOutputSchema,
+  type StatusOutput,
+  statusOutputSchema,
+} from "../src/contract/index.ts";
+import { BoardClient } from "./board-client.ts";
 import { type Record, recordSchema, type ScenarioInput } from "./fake-claude-format.ts";
 
 const MAIN = join(import.meta.dirname, "../src/cli/main.ts");
+const CREW = join(import.meta.dirname, "crew-supervisor.ts");
 const FAKE_CLAUDE = join(import.meta.dirname, "fake-claude.ts");
 const WAIT_TIMEOUT_MS = 25_000;
 const POLL_MS = 50;
@@ -27,6 +38,12 @@ export interface CommandResult {
   stdout: string;
   stderr: string;
 }
+
+const userInputSchema = z
+  .looseObject({ type: z.literal("user"), message: z.object({ content: z.string() }) })
+  .transform(({ message, ...rest }) => ({ ...rest, content: message.content }));
+
+export type UserInput = z.infer<typeof userInputSchema>;
 
 type StartRecord = Extract<Record, { kind: "start" }>;
 
@@ -134,11 +151,48 @@ export class Operator implements AsyncDisposable {
         [MAIN, ...args],
         {
           cwd: this.root,
-          env: { HOME: this.home, PATH: `${join(this.root, "bin")}:/usr/bin:/bin`, ...environment },
+          env: { ...this.#environment(), ...environment },
         },
         (_, stdout, stderr) => resolve({ status: child.exitCode ?? -1, stdout, stderr }),
       );
     });
+  }
+
+  async startCrew(team: string, peers: string[]): Promise<void> {
+    await this.run("new", team, "--spec", this.writeSpec("1. Print hello."));
+    const root = join(this.teamsDir, team);
+    const log = openSync(join(root, "logs/supervisor.log"), "a", 0o600);
+    spawn(process.execPath, [CREW, root, ...peers], {
+      cwd: this.root,
+      env: this.#environment(),
+      stdio: ["ignore", log, log],
+    });
+    closeSync(log);
+    await this.waitForStatus(
+      team,
+      "idle with its whole crew",
+      ({ team: { state }, agents }) => state === "idle" && agents.length === peers.length + 1,
+    );
+  }
+
+  #environment(): NodeJS.ProcessEnv {
+    return { HOME: this.home, PATH: `${join(this.root, "bin")}:/usr/bin:/bin` };
+  }
+
+  async chat(team: string, ...options: string[]): Promise<ChatOutput> {
+    const { stdout, stderr } = await this.run("chat", team, ...options, "--json");
+    if (stdout === "") {
+      throw new Error(stderr);
+    }
+    return chatOutputSchema.parse(JSON.parse(stdout));
+  }
+
+  openBoardAs(team: string, agent: string): Promise<BoardClient> {
+    return BoardClient.fromConfig(join(this.teamsDir, team, "state/agents", agent, "mcp.json"));
+  }
+
+  readLog(team: string, name: string): string {
+    return readFileSync(join(this.teamsDir, team, "logs", name), "utf8");
   }
 
   async status(team: string): Promise<StatusOutput> {
@@ -188,8 +242,30 @@ export class Operator implements AsyncDisposable {
     return this.records().filter((record) => record.kind === "start");
   }
 
-  stdinLines(): string[] {
-    return this.records().flatMap((record) => (record.kind === "stdin" ? [record.line] : []));
+  stdinLines(agent = "lead"): string[] {
+    return this.records().flatMap((record) =>
+      record.kind === "stdin" && record.agent === agent ? [record.line] : [],
+    );
+  }
+
+  postsGivenTo(agent: string): UserInput[] {
+    return this.stdinLines(agent)
+      .slice(1)
+      .map((line) => userInputSchema.parse(JSON.parse(line)));
+  }
+
+  waitForPosts(agent: string, count: number): Promise<UserInput[]> {
+    return waitFor(`${agent} to get ${count} posts`, async () => {
+      const posts = this.postsGivenTo(agent);
+      return posts.length >= count ? posts : undefined;
+    });
+  }
+
+  waitUntilGiven(agent: string, isLast: (post: UserInput) => boolean): Promise<UserInput[]> {
+    return waitFor(`the last post for ${agent}`, async () => {
+      const posts = this.postsGivenTo(agent);
+      return posts.some(isLast) ? posts : undefined;
+    });
   }
 
   caffeinateCalls(): string[] {

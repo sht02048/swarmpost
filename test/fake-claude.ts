@@ -2,16 +2,21 @@ import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { appendFileSync, existsSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
+import { basename, dirname } from "node:path";
 import { createInterface } from "node:readline";
 import { setTimeout as delay } from "node:timers/promises";
 
+import { LEAD } from "../src/team/lead.ts";
+import type { BoardClient } from "./board-client.ts";
 import { type Record, type Scenario, scenarioSchema, type Step } from "./fake-claude-format.ts";
 
 const MODEL = "fake-model";
 const RELEASE_POLL_MS = 50;
+const agent = basename(dirname(process.cwd()));
 const sessionId = readOption("--session-id") ?? randomUUID();
 
 let costUsd = 0;
+let board: BoardClient | undefined;
 const tokens = { inputTokens: 0, outputTokens: 0 };
 
 function requiredEnv(name: string): string {
@@ -63,6 +68,23 @@ async function waitForRelease(): Promise<void> {
   }
 }
 
+function freezeUntilRelease(): void {
+  const never = new Int32Array(new SharedArrayBuffer(4));
+  while (!existsSync(`${requiredEnv("FAKE_CLAUDE_RECORD")}.release`)) {
+    Atomics.wait(never, 0, 0, RELEASE_POLL_MS);
+  }
+}
+
+async function callBoard(tool: string, input: object): Promise<string> {
+  if (board === undefined) {
+    const { BoardClient } = await import("./board-client.ts");
+    board = await BoardClient.fromConfig(readOption("--mcp-config") ?? "");
+  }
+  const { isError, text } = await board.call(tool, input);
+  record({ kind: "board", agent, tool, isError, text });
+  return text;
+}
+
 function spawnToolProcess(stdout: "ignore" | "inherit"): void {
   const { pid } = spawn("sleep", ["120"], { detached: true, stdio: ["ignore", stdout, "ignore"] });
   if (pid !== undefined) {
@@ -85,6 +107,17 @@ async function runStep(step: Step): Promise<void> {
       emitMessage("user", [{ type: "tool_result", tool_use_id: id, content: "ok" }]);
       return;
     }
+    case "board": {
+      const id = `toolu_${randomUUID()}`;
+      const name = `mcp__board__${step.tool}`;
+      emitMessage("assistant", [{ type: "tool_use", id, name, input: step.input }]);
+      const content = await callBoard(step.tool, step.input);
+      emitMessage("user", [{ type: "tool_result", tool_use_id: id, content }]);
+      return;
+    }
+    case "freeze":
+      freezeUntilRelease();
+      return;
     case "hold":
       await waitForRelease();
       return;
@@ -130,10 +163,11 @@ async function serve(scenario: Scenario): Promise<void> {
   if (scenario.ignoreSigterm) {
     process.on("SIGTERM", () => record({ kind: "sigterm" }));
   }
-  const turns = scenario.turns.values();
+  const { turns: script } = agent === LEAD ? scenario : (scenario.peers[agent] ?? { turns: [] });
+  const turns = script.values();
   let running = Promise.resolve();
   for await (const line of createInterface({ input: process.stdin })) {
-    record({ kind: "stdin", line });
+    record({ kind: "stdin", agent, line });
     running = running.then(() => runTurn(turns.next().value ?? []));
   }
   await running;

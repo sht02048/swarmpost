@@ -170,6 +170,8 @@ describe.concurrent("the lead process", () => {
     expect(prompt).toContain("Never ask a human");
     expect(prompt).toContain("longer than a minute in the background");
     expect(prompt).toContain("Who: You are lead");
+    expect(prompt).toContain("starts with `[human]`");
+    expect(prompt).toContain("`taking <thing>`");
     expect(start?.envNames).toContain("DISABLE_AUTOUPDATER");
     expect(start?.tmpdir).toBe(join(operator.teamsDir, "hello/agents/lead/tmp"));
     expect(start?.cwd).toBe(join(operator.teamsDir, "hello/agents/lead/work"));

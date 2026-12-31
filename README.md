@@ -2,7 +2,7 @@
 
 swarmpost runs a team of Claude Code agents on one large goal, usually a spec file. A lead agent turns the spec into a plan and brings in the agents it needs. The agents talk to each other directly on a message board, in channels, group chats, and direct messages, and a post reaches its readers within seconds. Nobody waits for a human: the lead decides, and what the team could not do goes in its final report.
 
-**Status:** early, not released. A team is only its lead so far: `new`, `start`, `status`, `list`, `stop --now`, and `clean` work. The board, more agents, the report, and `--hours` (it is stored, but does not end the team yet) come next.
+**Status:** early, not released. A team is only its lead so far: `new`, `start`, `status`, `list`, `chat`, `say`, `stop --now`, and `clean` work. The board is there, and you can talk to the lead on it. More agents, the report, and `--hours` (it is stored, but does not end the team yet) come next.
 
 ## Requirements
 
@@ -15,9 +15,13 @@ swarmpost runs a team of Claude Code agents on one large goal, usually a spec fi
 swarmpost start --spec spec.md --ref ACME-1   # create a team and start it in the background
 swarmpost status spec                         # the team is named after the spec file
 swarmpost list
+swarmpost chat spec --after 40                  # read the posts after number 40
+swarmpost say spec "Skip item 2."             # a DM to the lead; or --to <name>, --room general
 swarmpost stop spec --now
 swarmpost clean spec                          # delete the folder of the ended team
 ```
+
+Nobody waits for what you `say`, but it reaches the agent within seconds and is marked as coming from a human.
 
 Every command takes `--json`. The output matches the schemas in `swarmpost/contract`. `swarmpost --help` lists the options.
 
