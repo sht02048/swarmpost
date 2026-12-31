@@ -6,7 +6,6 @@ import {
   type TeamState,
 } from "../contract/index.ts";
 import { loadConfig } from "../team/config.ts";
-import { OperatorError } from "../team/operator-error.ts";
 import {
   cleanTeam,
   createTeam,
@@ -15,14 +14,17 @@ import {
   readStatus,
   sayToTeam,
   startTeam,
-  stopTeamNow,
+  stopTeam,
+  waitForEnd,
 } from "../team/teams.ts";
+import { SECOND_MS } from "../team/timer.ts";
 import {
   parseChat,
   parseList,
   parseNew,
   parseSay,
   parseStart,
+  parseStatus,
   parseStop,
   parseTeam,
 } from "./arguments.ts";
@@ -66,9 +68,10 @@ function runList(args: string[]): void {
   print(json, output, formatList(output));
 }
 
-function runStatus(args: string[]): void {
-  const { json, name } = parseTeam(args);
-  const output = readStatus(loadConfig().teamsDir, name);
+async function runStatus(args: string[]): Promise<void> {
+  const { json, name, wait } = parseStatus(args);
+  const { teamsDir } = loadConfig();
+  const output = wait ? await waitForEnd(teamsDir, name) : readStatus(teamsDir, name);
   print(json, output, formatStatus(output));
 }
 
@@ -87,10 +90,11 @@ async function runSay(args: string[]): Promise<void> {
 
 async function runStop(args: string[]): Promise<void> {
   const { json, name, now } = parseStop(args);
-  if (!now) {
-    throw new OperatorError("Only stop --now works so far. It ends every agent at once.");
+  const { teamsDir, stopGraceSeconds } = loadConfig();
+  if (!now && !json) {
+    console.error(`The agents get ${stopGraceSeconds} seconds to commit and push.`);
   }
-  const state = await stopTeamNow(loadConfig().teamsDir, name);
+  const state = await stopTeam(teamsDir, name, now ? null : stopGraceSeconds * SECOND_MS);
   printTeam(json, name, state, `Team ${name} is ${state}.`);
 }
 
@@ -121,7 +125,14 @@ export const COMMANDS = new Map<string, Command>([
     },
   ],
   ["list", { summary: "List your teams", usage: "list", run: runList }],
-  ["status", { summary: "Show a team and its agents", usage: "status <team>", run: runStatus }],
+  [
+    "status",
+    {
+      summary: "Show a team and its agents; with --wait, once the team has ended",
+      usage: "status <team> [--wait]",
+      run: runStatus,
+    },
+  ],
   [
     "chat",
     {
@@ -138,7 +149,14 @@ export const COMMANDS = new Map<string, Command>([
       run: runSay,
     },
   ],
-  ["stop", { summary: "Stop a team at once", usage: "stop <team> --now", run: runStop }],
+  [
+    "stop",
+    {
+      summary: "Let a team commit and push, then stop it; with --now, stop it at once",
+      usage: "stop <team> [--now]",
+      run: runStop,
+    },
+  ],
   [
     "resume",
     {

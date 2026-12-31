@@ -82,19 +82,34 @@ retire (lead), done (any other agent, after its turn ends), or a crash
 
 An agent that is retired or done is off the board at once, so posts to it are refused, and it is `gone` when its process has ended. Lead gets no notice of what it did itself. An agent that crashed is `dead` and stays in its rooms.
 
+A team ends this way:
+
+```text
+finish (lead, /mcp)      → "Finished: …" in #general, up to 10 seconds for the last turns → finished
+stop (SIGUSR2), --hours  → "Stopping: …" in #general, up to stopGraceSeconds              → stopped
+stop --now (SIGTERM)     → no notice                                                      → stopped
+lead ends on its own, or the supervisor cannot go on                                      → failed
+└── Supervisor: end every process → write the report → set the final state
+```
+
+The report is the one that lead gave to `finish`. Without it, `report.ts` makes one from `PLAN.md`, the last posts, and the last activity of each agent. `plan.ts` reads the form of `PLAN.md` that `prompts/lead-rules.md` gives, so change them together.
+
+When every agent has been idle for `idleMinutes`, `IdleWatch` lets `supervisor` ask lead once, by DM. It asks again only after an agent has used a tool since the last question.
+
 `AgentInput` is the only code that writes to an agent's stdin. `swarmpost chat` and `status` read the database themselves.
 
 Each agent has its own token, in `state/agents/<name>/mcp.json`. `swarmpost say` uses the operator's token, in `state/board-access.json`. An agent's token does not open `/say`, and the operator's token does not open `/mcp`. The supervisor's log has every request that the server refused.
 
 A team folder has these parts:
 
-| Path                   | Content                                                                                                                      |
-| ---------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| `team.json`, `spec.md` | What `new` was given. They do not change                                                                                     |
-| `shared`               | `PLAN.md`, which only the lead can write, and `attachments`, which every agent can write                                     |
-| `agents/<name>`        | The agent's work folder and temp folder                                                                                      |
-| `logs`                 | The supervisor's log, and each agent's exact input and stderr. Agents cannot read it, because an input can be a private post |
-| `state`                | The team database with the board, the lock, the board tokens, and the generated agent files. Agents cannot read it           |
+| Path                       | Content                                                                                                                      |
+| -------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| `team.json`, `spec.md`     | What `new` was given. They do not change                                                                                     |
+| `report.json`, `report.md` | What the team leaves at its end                                                                                              |
+| `shared`                   | `PLAN.md`, which only the lead can write, and `attachments`, which every agent can write                                     |
+| `agents/<name>`            | The agent's work folder and temp folder                                                                                      |
+| `logs`                     | The supervisor's log, and each agent's exact input and stderr. Agents cannot read it, because an input can be a private post |
+| `state`                    | The team database with the board, the lock, the board tokens, and the generated agent files. Agents cannot read it           |
 
 The lock is an SQLite file with an open exclusive transaction. The operating system frees it when the supervisor dies, so `status` does not take another process with the same pid for the supervisor.
 

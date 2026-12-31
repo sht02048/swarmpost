@@ -28,11 +28,12 @@ describe("the tools of lead", () => {
     ["spawn", { name: "helper", soul: createSoul("You help."), tools: [] }],
     ["retire", { name: "tester", reason: "in my way" }],
     ["create_channel", { name: "#mine" }],
+    ["finish", { report: { summary: "Done.", items: [{ spec: "1", status: "done" }] } }],
   ])("refuse %s from another agent", async (tool, input) => {
     await expect(builder.call(tool, input)).rejects.toThrow(`Tool ${tool} not found`);
 
     const { team } = await operator.status("hello");
-    expect(team).toMatchObject({ runningAgents: 3, totalAgents: 3 });
+    expect(team).toMatchObject({ state: "idle", runningAgents: 3, totalAgents: 3 });
     expect(await roomNames(lead)).not.toContain("#mine");
   });
 

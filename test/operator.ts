@@ -21,6 +21,8 @@ import {
   type ChatOutput,
   chatOutputSchema,
   listOutputSchema,
+  type Report,
+  reportSchema,
   type StatusOutput,
   statusOutputSchema,
 } from "../src/contract/index.ts";
@@ -189,6 +191,19 @@ export class Operator implements AsyncDisposable {
 
   openBoardAs(team: string, agent: string): Promise<BoardClient> {
     return BoardClient.fromConfig(join(this.teamsDir, team, "state/agents", agent, "mcp.json"));
+  }
+
+  writePlan(team: string, text: string): void {
+    writeFileSync(join(this.teamsDir, team, "shared/PLAN.md"), text);
+  }
+
+  readReportText(team: string): string {
+    return readFileSync(join(this.teamsDir, team, "report.md"), "utf8");
+  }
+
+  readReport(team: string): Report {
+    const text = readFileSync(join(this.teamsDir, team, "report.json"), "utf8");
+    return reportSchema.parse(JSON.parse(text));
   }
 
   readLog(team: string, name: string): string {

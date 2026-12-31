@@ -153,6 +153,14 @@ export function parseTeam(args: string[]): { json: boolean; name: string } {
   return { json: values.json, name: readTeamName(positionals) };
 }
 
+export function parseStatus(args: string[]): { json: boolean; name: string; wait: boolean } {
+  const { values, positionals } = parse(args, {
+    ...JSON_OPTION,
+    wait: { type: "boolean", default: false },
+  });
+  return { json: values.json, name: readTeamName(positionals), wait: values.wait };
+}
+
 export function parseStop(args: string[]): { json: boolean; name: string; now: boolean } {
   const { values, positionals } = parse(args, {
     ...JSON_OPTION,

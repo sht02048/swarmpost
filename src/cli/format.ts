@@ -1,4 +1,5 @@
 import type { AgentStatus, ChatOutput, ListOutput, Post, StatusOutput } from "../contract/index.ts";
+import { formatReport } from "../team/report.ts";
 
 const NONE = "-";
 const MAX_SOUL_WIDTH = 60;
@@ -58,6 +59,7 @@ export function formatStatus({ team, agents }: StatusOutput): string {
   return [
     alignColumns(lines),
     ...(agents.length === 0 ? [] : ["", alignColumns([header, ...agents.map(agentRow)])]),
+    ...(team.report === undefined ? [] : ["", clean(formatReport(team.name, team.report))]),
   ].join("\n");
 }
 

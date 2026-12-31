@@ -27,6 +27,8 @@ export interface TeamFolder {
   root: string;
   manifest: string;
   spec: string;
+  report: string;
+  reportText: string;
   shared: string;
   plan: string;
   attachments: string;
@@ -63,6 +65,8 @@ export function openTeamFolder(root: string): TeamFolder {
     root,
     manifest: join(root, "team.json"),
     spec: join(root, "spec.md"),
+    report: join(root, "report.json"),
+    reportText: join(root, "report.md"),
     shared,
     plan: join(shared, "PLAN.md"),
     attachments: join(shared, "attachments"),

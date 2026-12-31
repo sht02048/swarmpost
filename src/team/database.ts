@@ -5,6 +5,7 @@ import { z } from "zod";
 import {
   type AgentState,
   agentStateSchema,
+  type TeamState,
   teamStateSchema,
   type TokenUsage,
 } from "../contract/index.ts";
@@ -38,6 +39,8 @@ const SCHEMA = `
   ) STRICT;
   COMMIT;
 `;
+
+const stateRowSchema = z.object({ state: teamStateSchema });
 
 const teamRowSchema = z
   .object({
@@ -169,11 +172,15 @@ export class TeamDatabase implements Disposable {
     this.#database.prepare("UPDATE team SET claude_version = ?").run(version);
   }
 
-  updateTeamState(): void {
-    this.#database.exec(
-      `UPDATE team SET state =
-       CASE WHEN EXISTS (SELECT 1 FROM agents WHERE state = 'working') THEN 'working' ELSE 'idle' END`,
-    );
+  updateTeamState(): TeamState {
+    const row = this.#database
+      .prepare(
+        `UPDATE team SET state =
+         CASE WHEN EXISTS (SELECT 1 FROM agents WHERE state = 'working') THEN 'working' ELSE 'idle' END
+         RETURNING state`,
+      )
+      .get();
+    return stateRowSchema.parse(row).state;
   }
 
   endTeam(state: "finished" | "stopped" | "failed", failure: string | null): void {
