@@ -1,0 +1,19 @@
+assert_lefthook_installed: true
+
+pre-commit:
+  piped: true
+  jobs:
+    - name: dependencies
+      run: test -f node_modules/.modules.yaml
+      fail_text: "node_modules is missing: run pnpm install in this worktree, then commit again."
+    - group:
+        parallel: true
+        jobs:
+          - name: lint
+            run: pnpm run lint
+          - name: format
+            run: pnpm run format:check
+          - name: typecheck
+            run: pnpm run typecheck
+          - name: file-size
+            run: pnpm run check:file-size
