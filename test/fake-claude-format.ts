@@ -1,0 +1,44 @@
+import { z } from "zod";
+
+const stepSchema = z.discriminatedUnion("do", [
+  z.object({ do: z.literal("say"), text: z.string() }),
+  z.object({
+    do: z.literal("tool"),
+    name: z.string(),
+    input: z.record(z.string(), z.unknown()).default({}),
+    ms: z.number().default(0),
+  }),
+  z.object({ do: z.literal("wait"), ms: z.number() }),
+  z.object({
+    do: z.literal("spend"),
+    costUsd: z.number(),
+    inputTokens: z.number(),
+    outputTokens: z.number(),
+  }),
+  z.object({ do: z.literal("print"), line: z.string() }),
+  z.object({ do: z.literal("exit"), code: z.number() }),
+]);
+
+export const scenarioSchema = z.object({
+  version: z.string().default("9.9.9 (Fake Claude)"),
+  ignoreSigterm: z.boolean().default(false),
+  turns: z.array(z.array(stepSchema)).default([]),
+});
+
+export const recordSchema = z.discriminatedUnion("kind", [
+  z.object({
+    kind: z.literal("start"),
+    pid: z.number(),
+    args: z.array(z.string()),
+    envNames: z.array(z.string()),
+    cwd: z.string(),
+    tmpdir: z.string(),
+  }),
+  z.object({ kind: z.literal("stdin"), line: z.string() }),
+  z.object({ kind: z.literal("sigterm") }),
+]);
+
+export type Step = z.infer<typeof stepSchema>;
+export type Scenario = z.infer<typeof scenarioSchema>;
+export type ScenarioInput = z.input<typeof scenarioSchema>;
+export type Record = z.infer<typeof recordSchema>;

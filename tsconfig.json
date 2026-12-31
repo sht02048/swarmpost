@@ -18,5 +18,5 @@
     "forceConsistentCasingInFileNames": true,
     "noEmit": true
   },
-  "include": ["*.ts", "scripts/**/*.ts", "src/**/*.ts"]
+  "include": ["*.ts", "scripts/**/*.ts", "src/**/*.ts", "test/**/*.ts"]
 }

@@ -4,18 +4,9 @@ import { parseArgs } from "node:util";
 import { z } from "zod";
 
 import { protocol, type VersionOutput } from "../contract/index.ts";
-
-const COMMANDS = new Map([
-  ["new", "Create a team from a spec file without starting it"],
-  ["start", "Start a team in the background"],
-  ["list", "List your teams"],
-  ["status", "Show a team and its agents"],
-  ["chat", "Read the posts on a team's board"],
-  ["say", "Send a human message to the lead, an agent, or a room"],
-  ["stop", "Stop a team"],
-  ["resume", "Bring back a team whose supervisor died"],
-  ["clean", "Delete the folder of a finished team"],
-]);
+import { describeError, OperatorError } from "../team/operator-error.ts";
+import { COMMANDS } from "./commands.ts";
+import { UsageError } from "./usage-error.ts";
 
 const EXIT_FAILURE = 1;
 const EXIT_USAGE = 2;
@@ -23,8 +14,13 @@ const EXIT_USAGE = 2;
 const HELP = [
   "Usage: swarmpost <command> [options]",
   "",
-  "Commands (none is implemented yet):",
-  ...[...COMMANDS].map(([name, summary]) => `  ${name.padEnd(8)}${summary}`),
+  "Commands:",
+  ...[...COMMANDS].map(([name, { summary }]) => `  ${name.padEnd(8)}${summary}`),
+  "",
+  "Usage of each command:",
+  ...[...COMMANDS.values()]
+    .filter(({ run }) => run !== undefined)
+    .map(({ usage }) => `  swarmpost ${usage} [--json]`),
   "",
   "Options:",
   "  --version  Print the version",
@@ -48,15 +44,23 @@ function printVersion(json: boolean): void {
   console.log(json ? JSON.stringify(output) : version);
 }
 
+function parseOptions(args: string[]) {
+  try {
+    return parseArgs({
+      args,
+      options: {
+        help: { type: "boolean", default: false },
+        json: { type: "boolean", default: false },
+        version: { type: "boolean", default: false },
+      },
+    }).values;
+  } catch (error) {
+    throw new UsageError(describeError(error));
+  }
+}
+
 function runOptions(args: string[]): void {
-  const { values } = parseArgs({
-    args,
-    options: {
-      help: { type: "boolean", default: false },
-      json: { type: "boolean", default: false },
-      version: { type: "boolean", default: false },
-    },
-  });
+  const values = parseOptions(args);
   if (values.help) {
     console.log(HELP);
   } else if (values.version) {
@@ -66,19 +70,35 @@ function runOptions(args: string[]): void {
   }
 }
 
-function main(args: string[]): void {
-  const command = args.find((arg) => !arg.startsWith("-"));
+async function runCommand(name: string, args: string[]): Promise<void> {
+  const command = COMMANDS.get(name);
   if (command === undefined) {
-    try {
+    throw new UsageError(`Unknown command: ${name}\nRun swarmpost --help to see the commands.`);
+  }
+  if (command.run === undefined) {
+    throw new OperatorError(`swarmpost ${name} is not implemented yet.`);
+  }
+  await command.run(args);
+}
+
+async function main(args: string[]): Promise<void> {
+  const index = args.findIndex((arg) => !arg.startsWith("-"));
+  const name = args[index];
+  try {
+    if (name === undefined) {
       runOptions(args);
-    } catch (error) {
-      fail(error instanceof Error ? error.message : String(error), EXIT_USAGE);
+    } else {
+      await runCommand(name, args.toSpliced(index, 1));
     }
-  } else if (COMMANDS.has(command)) {
-    fail(`swarmpost ${command} is not implemented yet.`, EXIT_FAILURE);
-  } else {
-    fail(`Unknown command: ${command}\nRun swarmpost --help to see the commands.`, EXIT_USAGE);
+  } catch (error) {
+    if (error instanceof UsageError) {
+      fail(error.message, EXIT_USAGE);
+    } else if (error instanceof OperatorError) {
+      fail(error.message, EXIT_FAILURE);
+    } else {
+      throw error;
+    }
   }
 }
 
-main(process.argv.slice(2));
+await main(process.argv.slice(2));

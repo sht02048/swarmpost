@@ -1,0 +1,206 @@
+import { existsSync } from "node:fs";
+import { DatabaseSync } from "node:sqlite";
+import { z } from "zod";
+
+import {
+  type AgentState,
+  agentStateSchema,
+  type TeamState,
+  teamStateSchema,
+  type TokenUsage,
+} from "../contract/index.ts";
+
+const SCHEMA = `
+  CREATE TABLE IF NOT EXISTS team (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    state TEXT NOT NULL,
+    failure TEXT,
+    claude_version TEXT,
+    supervisor_pid INTEGER NOT NULL,
+    started_at TEXT NOT NULL,
+    ended_at TEXT
+  ) STRICT;
+  CREATE TABLE IF NOT EXISTS agents (
+    name TEXT PRIMARY KEY,
+    session_id TEXT NOT NULL,
+    soul_first_line TEXT NOT NULL,
+    tools TEXT NOT NULL,
+    state TEXT NOT NULL,
+    current_tool TEXT,
+    last_activity_at TEXT,
+    cost_usd REAL NOT NULL DEFAULT 0,
+    input_tokens INTEGER NOT NULL DEFAULT 0,
+    output_tokens INTEGER NOT NULL DEFAULT 0,
+    cache_read_tokens INTEGER NOT NULL DEFAULT 0,
+    cache_creation_tokens INTEGER NOT NULL DEFAULT 0
+  ) STRICT;
+`;
+
+const teamRowSchema = z
+  .object({
+    state: teamStateSchema,
+    failure: z.string().nullable(),
+    claude_version: z.string().nullable(),
+    supervisor_pid: z.int(),
+    started_at: z.string(),
+    ended_at: z.string().nullable(),
+  })
+  .transform((row) => ({
+    state: row.state,
+    failure: row.failure,
+    claudeVersion: row.claude_version,
+    supervisorPid: row.supervisor_pid,
+    startedAt: row.started_at,
+    endedAt: row.ended_at,
+  }));
+
+const agentRowSchema = z
+  .object({
+    name: z.string(),
+    session_id: z.string(),
+    soul_first_line: z.string(),
+    tools: z.string(),
+    state: agentStateSchema,
+    current_tool: z.string().nullable(),
+    last_activity_at: z.string().nullable(),
+    cost_usd: z.number(),
+    input_tokens: z.int(),
+    output_tokens: z.int(),
+    cache_read_tokens: z.int(),
+    cache_creation_tokens: z.int(),
+  })
+  .transform((row) => ({
+    name: row.name,
+    sessionId: row.session_id,
+    soulFirstLine: row.soul_first_line,
+    tools: z.array(z.string()).parse(JSON.parse(row.tools)),
+    state: row.state,
+    currentTool: row.current_tool,
+    lastActivityAt: row.last_activity_at,
+    costUsd: row.cost_usd,
+    tokens: {
+      input: row.input_tokens,
+      output: row.output_tokens,
+      cacheRead: row.cache_read_tokens,
+      cacheCreation: row.cache_creation_tokens,
+    },
+  }));
+
+export type TeamRecord = z.infer<typeof teamRowSchema>;
+export type AgentRecord = z.infer<typeof agentRowSchema>;
+
+export interface NewAgent {
+  name: string;
+  sessionId: string;
+  soulFirstLine: string;
+  tools: string[];
+}
+
+export interface AgentActivity {
+  state: AgentState;
+  currentTool: string | null;
+  lastActivityAt: string;
+  costUsd: number;
+  tokens: TokenUsage;
+}
+
+export interface TeamSnapshot {
+  team: TeamRecord;
+  agents: AgentRecord[];
+}
+
+function readSnapshot(database: DatabaseSync): TeamSnapshot | undefined {
+  const team = database.prepare("SELECT * FROM team").get();
+  return team === undefined
+    ? undefined
+    : {
+        team: teamRowSchema.parse(team),
+        agents: z
+          .array(agentRowSchema)
+          .parse(database.prepare("SELECT * FROM agents ORDER BY rowid").all()),
+      };
+}
+
+export function readTeamDatabase(path: string): TeamSnapshot | undefined {
+  if (!existsSync(path)) {
+    return undefined;
+  }
+  using database = new DatabaseSync(path, { readOnly: true });
+  return readSnapshot(database);
+}
+
+export class TeamDatabase implements Disposable {
+  readonly #database: DatabaseSync;
+
+  constructor(path: string) {
+    this.#database = new DatabaseSync(path);
+    this.#database.exec("PRAGMA journal_mode = WAL");
+    this.#database.exec("PRAGMA synchronous = NORMAL");
+    this.#database.exec(SCHEMA);
+  }
+
+  [Symbol.dispose](): void {
+    this.#database.close();
+  }
+
+  read(): TeamSnapshot | undefined {
+    return readSnapshot(this.#database);
+  }
+
+  startTeam(supervisorPid: number): void {
+    this.#database
+      .prepare(
+        "INSERT INTO team (id, state, supervisor_pid, started_at) VALUES (1, 'starting', ?, ?)",
+      )
+      .run(supervisorPid, new Date().toISOString());
+  }
+
+  setClaudeVersion(version: string): void {
+    this.#database.prepare("UPDATE team SET claude_version = ?").run(version);
+  }
+
+  setTeamState(state: TeamState): void {
+    this.#database.prepare("UPDATE team SET state = ?").run(state);
+  }
+
+  endTeam(state: "finished" | "stopped" | "failed", failure: string | null): void {
+    this.#database
+      .prepare("UPDATE team SET state = ?, failure = ?, ended_at = ?")
+      .run(state, failure, new Date().toISOString());
+  }
+
+  addAgent(agent: NewAgent): void {
+    this.#database
+      .prepare(
+        `INSERT INTO agents (name, session_id, soul_first_line, tools, state)
+         VALUES (?, ?, ?, ?, 'working')`,
+      )
+      .run(agent.name, agent.sessionId, agent.soulFirstLine, JSON.stringify(agent.tools));
+  }
+
+  setAgentActivity(name: string, activity: AgentActivity): void {
+    this.#database
+      .prepare(
+        `UPDATE agents SET state = ?, current_tool = ?, last_activity_at = ?, cost_usd = ?,
+         input_tokens = ?, output_tokens = ?, cache_read_tokens = ?, cache_creation_tokens = ?
+         WHERE name = ?`,
+      )
+      .run(
+        activity.state,
+        activity.currentTool,
+        activity.lastActivityAt,
+        activity.costUsd,
+        activity.tokens.input,
+        activity.tokens.output,
+        activity.tokens.cacheRead,
+        activity.tokens.cacheCreation,
+        name,
+      );
+  }
+
+  endAgent(name: string, state: "gone" | "dead"): void {
+    this.#database
+      .prepare("UPDATE agents SET state = ?, current_tool = NULL WHERE name = ?")
+      .run(state, name);
+  }
+}

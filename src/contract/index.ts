@@ -1,7 +1,10 @@
 import { z } from "zod";
 
-/** Version of the JSON contract. Every `--json` output carries it. */
-export const protocol = 1;
+import { protocol } from "./protocol.ts";
+
+export { protocol } from "./protocol.ts";
+export * from "./settings.ts";
+export * from "./team.ts";
 
 /** Output of `swarmpost --version --json`. */
 export const versionOutputSchema = z.object({
