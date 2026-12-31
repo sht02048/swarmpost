@@ -45,26 +45,20 @@ export class Delivery {
   async #deliverPending(agent: string, receiver: Receiver): Promise<void> {
     this.#busy.add(receiver);
     try {
-      await this.#deliverUntilCaughtUp(agent, receiver);
+      let delivered = true;
+      while (delivered && this.#receivers.get(agent) === receiver) {
+        const pending = this.#board.pendingPosts(agent);
+        const [next] = pending;
+        if (next === undefined) {
+          return;
+        }
+        delivered =
+          pending.length > MAX_PENDING_POSTS
+            ? await this.#deliverSummary(agent, receiver, pending)
+            : await this.#deliverPost(agent, receiver, next);
+      }
     } finally {
       this.#busy.delete(receiver);
-    }
-  }
-
-  async #deliverUntilCaughtUp(agent: string, receiver: Receiver): Promise<void> {
-    while (this.#receivers.get(agent) === receiver) {
-      const pending = this.#board.pendingPosts(agent);
-      const [next] = pending;
-      if (next === undefined) {
-        return;
-      }
-      const delivered =
-        pending.length > MAX_PENDING_POSTS
-          ? await this.#deliverSummary(agent, receiver, pending)
-          : await this.#deliverPost(agent, receiver, next);
-      if (!delivered) {
-        return;
-      }
     }
   }
 

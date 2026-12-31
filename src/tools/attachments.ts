@@ -28,5 +28,6 @@ async function resolveAttachment(directory: string, path: string): Promise<strin
 
 export async function resolveAttachments(directory: string, paths: string[]): Promise<string[]> {
   const root = await realpath(directory);
-  return Promise.all(paths.map((path) => resolveAttachment(root, path)));
+  const files = await Promise.all(paths.map((path) => resolveAttachment(root, path)));
+  return [...new Set(files)];
 }

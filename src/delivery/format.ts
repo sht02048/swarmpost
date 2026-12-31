@@ -3,8 +3,13 @@ import { createUserMessage, type UserMessage } from "./input.ts";
 
 const HUMAN_HEADER = `[${HUMAN}]`;
 const LINE_BREAK = /\r\n|[\n\r\v\f\u0085\u2028\u2029]/;
+const FULL_WIDTH_OFFSET = 0xfee0;
+const INVISIBLE = "\\p{Cf}\\p{Default_Ignorable_Code_Point}";
+const HUMAN_LETTERS = HUMAN.split("").map(
+  (letter) => `[${letter}${String.fromCharCode(letter.charCodeAt(0) + FULL_WIDTH_OFFSET)}]`,
+);
 const HUMAN_LOOKALIKE = new RegExp(
-  `[\\[［](?=[\\s\\p{Cf}]*${HUMAN.split("").join("\\p{Cf}*")})`,
+  `[\\[［【](?=[\\s${INVISIBLE}]*${HUMAN_LETTERS.join(`[${INVISIBLE}]*`)})`,
   "giu",
 );
 

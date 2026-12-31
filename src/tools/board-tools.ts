@@ -68,11 +68,15 @@ export function createBoardTools(board: Board, agent: string, attachments: strin
     },
     ({ room, after, limit }) =>
       answer<typeof readOutputSchema>("read", () => ({
-        posts: board
-          .read(agent, room, after, limit)
-          .map((post) =>
-            post.author === HUMAN ? post : { ...post, body: maskHumanHeader(post.body) },
-          ),
+        posts: board.read(agent, room, after, limit).map((post) =>
+          post.author === HUMAN
+            ? post
+            : {
+                ...post,
+                body: maskHumanHeader(post.body),
+                attachments: post.attachments.map(maskHumanHeader),
+              },
+        ),
       })),
   );
   server.registerTool(

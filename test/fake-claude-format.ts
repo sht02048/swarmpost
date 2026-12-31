@@ -43,6 +43,7 @@ export const recordSchema = z.discriminatedUnion("kind", [
     pid: z.number(),
     args: z.array(z.string()),
     envNames: z.array(z.string()),
+    noProxy: z.array(z.string().optional()),
     cwd: z.string(),
     tmpdir: z.string(),
   }),

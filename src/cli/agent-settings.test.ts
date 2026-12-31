@@ -25,6 +25,7 @@ describe.concurrent("the settings of the lead", () => {
       join(operator.home, ".claude"),
       join(operator.configDir, "secrets"),
       join(operator.teamsDir, "hello/state"),
+      join(operator.teamsDir, "hello/logs"),
     ]) {
       expect(permissions.deny).toContain(`Read(/${directory}/**)`);
       expect(sandbox.filesystem.denyRead).toContain(directory);

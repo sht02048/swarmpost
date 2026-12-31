@@ -36,10 +36,7 @@ describe("the board server", () => {
     tester = await operator.openBoardAs("hello", "tester");
   });
 
-  afterAll(async () => {
-    await Promise.all([lead, builder, tester].map((client) => client[Symbol.asyncDispose]()));
-    await operator[Symbol.asyncDispose]();
-  });
+  afterAll(() => operator[Symbol.asyncDispose]());
 
   const attachments = () => join(operator.teamsDir, "hello/shared/attachments");
   const supervisorLog = () => operator.readLog("hello", "supervisor.log");
@@ -125,9 +122,23 @@ describe("the board server", () => {
     const file = join(attachments(), "notes.md");
     writeFileSync(file, "notes");
 
-    await lead.call("send", { room: "#general", body: "see", attachments: ["notes.md", file] });
+    await lead.call("send", { room: "#general", body: "see", attachments: ["notes.md"] });
 
-    expect((await lastPost(builder, "#general"))?.attachments).toEqual([file, file]);
+    expect((await lastPost(builder, "#general"))?.attachments).toEqual([file]);
+  });
+
+  it("refuses more than 10 attachments and attaches the same file once", async () => {
+    writeFileSync(join(attachments(), "same.md"), "same");
+    const post = { room: "#general", body: "see" };
+
+    const many = await lead.call("send", { ...post, attachments: Array(11).fill("same.md") });
+    await lead.call("send", {
+      ...post,
+      attachments: ["same.md", "./same.md", join(attachments(), "same.md")],
+    });
+
+    expect(many.isError).toBe(true);
+    expect((await lastPost(builder, "#general"))?.attachments).toHaveLength(1);
   });
 
   it("refuses attachments outside the shared attachments folder", async () => {

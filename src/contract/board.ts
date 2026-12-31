@@ -6,6 +6,7 @@ const NAME = /^[a-z0-9][a-z0-9-]*$/;
 const MAX_NAME_LENGTH = 32;
 const MAX_BODY_LENGTH = 2_000;
 const MAX_READ_POSTS = 100;
+const MAX_ATTACHMENTS = 10;
 
 /** Author of the posts that a person sends with `swarmpost say`. */
 export const HUMAN = "human";
@@ -100,6 +101,7 @@ export const sendInputSchema = z
     reply_to: z.int().positive().optional().describe("Number of the post that this one answers"),
     attachments: z
       .array(z.string())
+      .max(MAX_ATTACHMENTS)
       .optional()
       .describe("Paths of files in the team's shared attachments folder"),
   })

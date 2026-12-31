@@ -157,6 +157,7 @@ async function serve(scenario: Scenario): Promise<void> {
     pid: process.pid,
     args: process.argv.slice(2),
     envNames: Object.keys(process.env).toSorted(),
+    noProxy: [process.env["NO_PROXY"], process.env["no_proxy"]],
     cwd: process.cwd(),
     tmpdir: tmpdir(),
   });

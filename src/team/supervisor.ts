@@ -192,7 +192,7 @@ export class Supervisor {
         teamRoot: this.#team.root,
         writableDirectories: [folder.work, folder.temporary, this.#team.attachments],
         writableFiles: [this.#team.plan],
-        privateDirectories: [this.#team.state, secretsDirectory()],
+        privateDirectories: [this.#team.state, this.#team.logs, secretsDirectory()],
       },
       config.allowedDomains,
     );

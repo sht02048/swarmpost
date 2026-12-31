@@ -36,12 +36,10 @@ function pick(names: string[]): Record<string, string> {
 }
 
 function reachBoardDirectly(): Record<string, string> {
-  return Object.fromEntries(
-    ["NO_PROXY", "no_proxy"].map((name) => {
-      const inherited = process.env[name];
-      return [name, inherited ? `${inherited},${BOARD_HOST}` : BOARD_HOST];
-    }),
-  );
+  const { NO_PROXY: upper, no_proxy: lower } = process.env;
+  const addBoard = (exceptions: string | undefined): string =>
+    exceptions ? `${exceptions},${BOARD_HOST}` : BOARD_HOST;
+  return { NO_PROXY: addBoard(upper ?? lower), no_proxy: addBoard(lower ?? upper) };
 }
 
 export function createAgentEnvironment(

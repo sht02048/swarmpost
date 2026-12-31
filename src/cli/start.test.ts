@@ -211,6 +211,25 @@ describe.concurrent("the lead process", () => {
   });
 });
 
+describe.concurrent("the proxy exceptions of the lead", () => {
+  it.each([
+    [{}, ["127.0.0.1", "127.0.0.1"]],
+    [{ NO_PROXY: "a.example.com" }, ["a.example.com,127.0.0.1", "a.example.com,127.0.0.1"]],
+    [{ no_proxy: "b.example.com" }, ["b.example.com,127.0.0.1", "b.example.com,127.0.0.1"]],
+    [
+      { NO_PROXY: "a.example.com", no_proxy: "b.example.com" },
+      ["a.example.com,127.0.0.1", "b.example.com,127.0.0.1"],
+    ],
+  ])("keep the operator's %j and add the board", async (environment, expected) => {
+    await using operator = new Operator();
+
+    await operator.runWith(environment, "start", "hello", "--spec", operator.writeSpec(SPEC));
+    await operator.waitForState("hello", "idle");
+
+    expect(operator.starts()[0]?.noProxy).toEqual(expected);
+  });
+});
+
 describe.concurrent("the subscription token", () => {
   it("reaches the lead's environment and no file of the team", async () => {
     await using operator = new Operator();

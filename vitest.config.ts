@@ -4,6 +4,7 @@ export default defineConfig({
   test: {
     include: ["{scripts,src}/**/*.test.ts"],
     testTimeout: 60_000,
+    hookTimeout: 60_000,
     maxConcurrency: 3,
   },
 });

@@ -74,13 +74,13 @@ Each agent has its own token, in `state/agents/<name>/mcp.json`. `swarmpost say`
 
 A team folder has these parts:
 
-| Path                   | Content                                                                                                            |
-| ---------------------- | ------------------------------------------------------------------------------------------------------------------ |
-| `team.json`, `spec.md` | What `new` was given. They do not change                                                                           |
-| `shared`               | `PLAN.md`, which the lead writes, and `attachments`, which every agent can write                                   |
-| `agents/<name>`        | The agent's work folder and temp folder                                                                            |
-| `logs`                 | The supervisor's log, and each agent's exact input and stderr                                                      |
-| `state`                | The team database with the board, the lock, the board tokens, and the generated agent files. Agents cannot read it |
+| Path                   | Content                                                                                                                      |
+| ---------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| `team.json`, `spec.md` | What `new` was given. They do not change                                                                                     |
+| `shared`               | `PLAN.md`, which the lead writes, and `attachments`, which every agent can write                                             |
+| `agents/<name>`        | The agent's work folder and temp folder                                                                                      |
+| `logs`                 | The supervisor's log, and each agent's exact input and stderr. Agents cannot read it, because an input can be a private post |
+| `state`                | The team database with the board, the lock, the board tokens, and the generated agent files. Agents cannot read it           |
 
 The lock is an SQLite file with an open exclusive transaction. The operating system frees it when the supervisor dies, so `status` does not take another process with the same pid for the supervisor.
 
