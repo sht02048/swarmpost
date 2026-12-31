@@ -54,7 +54,7 @@ describe("--help", () => {
 });
 
 describe("commands", () => {
-  it.each(COMMANDS)("fails %s as not implemented yet", (command) => {
+  it.each(["chat", "say", "resume"])("fails %s as not implemented yet", (command) => {
     const { status, stdout, stderr } = swarmpost(command);
 
     expect(status).toBe(1);
@@ -63,10 +63,10 @@ describe("commands", () => {
   });
 
   it("fails a planned command the same way when it has options", () => {
-    const { status, stderr } = swarmpost("start", "--spec", "spec.md", "--json");
+    const { status, stderr } = swarmpost("chat", "hello", "--after", "3", "--json");
 
     expect(status).toBe(1);
-    expect(stderr).toContain("start is not implemented yet");
+    expect(stderr).toContain("chat is not implemented yet");
   });
 
   it.each([

@@ -8,12 +8,14 @@ Each module is a folder in `src`. Create the folder with the first code that bel
 
 - `contract`: the zod schemas of every `--json` output and of the input and output of every board MCP tool, plus the `protocol` number. **This is the only public contract.** Other programs import it as `swarmpost/contract`; every other module is internal and can change freely.
 - `cli`: the `swarmpost` commands. It parses arguments, calls the other modules, and prints text or JSON.
-- `team`: the team folder, state transitions, agent limits, the time limit, and the report.
+- `team`: the config file, the team folder and database, the supervisor, state transitions, agent limits, the time limit, and the report.
 - `runner`: one agent as one long-lived `claude -p` process: its arguments, environment, events, and restarts.
 - `board`: the team's SQLite file: rooms, posts, and the seq.
 - `tools`: the board MCP server and its tokens, and the tools that the supervisor runs for agents outside the sandbox (`github`, `browser`, `local-ports`).
 - `delivery`: what goes into an agent's stdin: headers, escaping, the delivery cursor, and the input log.
-- `sandbox`: the Claude Code settings generated for each agent: file access, network allow list, and denied commands.
+- `sandbox`: the Claude Code settings generated for each agent (file access, network allow list, and denied commands) and the environment variables that it gets.
+
+Text that goes into system prompts is in `prompts`, not in code.
 
 There is no plugin system.
 
@@ -58,7 +60,7 @@ There is no plugin system.
 
 ## Tests
 
-- **Never run the real `claude` in a test.** It costs money, needs a login, and answers differently every time. Use the repository's fake `claude`, a small Node program that speaks stream-json and follows a scenario file. It arrives with the first code that starts an agent; until then no test needs it.
+- **Never run the real `claude` in a test.** It costs money, needs a login, and answers differently every time. Use the repository's fake `claude`, `test/fake-claude.ts`, a small Node program that speaks stream-json and follows a scenario file. `test/operator.ts` sets it up.
 - Test what an operator or another program sees, not internal functions. The agreed seams are the `swarmpost` command run as a process, the board's HTTP MCP server, and real git for the hub.
 - Replace `gh` with a fake command, and use a local bare repository in place of GitHub.
 
