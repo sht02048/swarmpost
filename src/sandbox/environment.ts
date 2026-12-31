@@ -39,7 +39,7 @@ function reachBoardDirectly(): Record<string, string> {
   const { NO_PROXY: upper, no_proxy: lower } = process.env;
   const addBoard = (exceptions: string | undefined): string =>
     exceptions ? `${exceptions},${BOARD_HOST}` : BOARD_HOST;
-  return { NO_PROXY: addBoard(upper ?? lower), no_proxy: addBoard(lower ?? upper) };
+  return { NO_PROXY: addBoard(upper || lower), no_proxy: addBoard(lower || upper) };
 }
 
 export function createAgentEnvironment(

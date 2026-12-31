@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 
-import { isAlive, Operator } from "../../test/operator.ts";
+import { isAlive, Operator, waitFor } from "../../test/operator.ts";
 import { teamOutputSchema } from "../contract/index.ts";
 
 const SPEC = "# Goal\n\n1. Print hello.\n2. Print bye.\n";
@@ -145,7 +145,10 @@ describe.concurrent("start --spec", () => {
     expect(call).toMatch(/^-w \d+$/);
     expect(isAlive(Number(call.slice(3)))).toBe(true);
     await operator.run("stop", "hello", "--now");
-    expect(isAlive(Number(call.slice(3)))).toBe(false);
+    const ended = await waitFor("the supervisor to end", async () =>
+      isAlive(Number(call.slice(3))) ? undefined : true,
+    );
+    expect(ended).toBe(true);
   });
 });
 
@@ -215,6 +218,10 @@ describe.concurrent("the proxy exceptions of the lead", () => {
   it.each([
     [{}, ["127.0.0.1", "127.0.0.1"]],
     [{ NO_PROXY: "a.example.com" }, ["a.example.com,127.0.0.1", "a.example.com,127.0.0.1"]],
+    [
+      { NO_PROXY: "a.example.com", no_proxy: "" },
+      ["a.example.com,127.0.0.1", "a.example.com,127.0.0.1"],
+    ],
     [{ no_proxy: "b.example.com" }, ["b.example.com,127.0.0.1", "b.example.com,127.0.0.1"]],
     [
       { NO_PROXY: "a.example.com", no_proxy: "b.example.com" },
