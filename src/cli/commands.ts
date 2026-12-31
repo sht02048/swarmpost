@@ -91,10 +91,15 @@ async function runSay(args: string[]): Promise<void> {
 async function runStop(args: string[]): Promise<void> {
   const { json, name, now } = parseStop(args);
   const { teamsDir, stopGraceSeconds } = loadConfig();
-  if (!now && !json) {
-    console.error(`The agents get ${stopGraceSeconds} seconds to commit and push.`);
-  }
-  const state = await stopTeam(teamsDir, name, now ? null : stopGraceSeconds * SECOND_MS);
+  const wrapUp = {
+    graceMs: stopGraceSeconds * SECOND_MS,
+    onStart: () => {
+      if (!json) {
+        console.error(`The agents get ${stopGraceSeconds} seconds to commit and push.`);
+      }
+    },
+  };
+  const state = await stopTeam(teamsDir, name, now ? null : wrapUp);
   printTeam(json, name, state, `Team ${name} is ${state}.`);
 }
 

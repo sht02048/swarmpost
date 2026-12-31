@@ -126,6 +126,23 @@ describe.concurrent("a team whose supervisor was killed", () => {
     });
   });
 
+  it("keeps the report that lead gave before", async () => {
+    const report = { summary: "It prints hello.", items: [{ spec: "1", status: "done" }] };
+    await using operator = new Operator({
+      ignoreSigterm: true,
+      turns: [[{ do: "board", tool: "finish", input: { report } }, ...LONG_TURN]],
+    });
+    await startTeam(operator);
+    await waitFor("the answer to finish", async () =>
+      operator.records().find(({ kind }) => kind === "board"),
+    );
+    await killSupervisor(operator);
+
+    await operator.run("stop", "hello");
+
+    expect((await operator.status("hello")).team).toMatchObject({ state: "stopped", report });
+  });
+
   it.each([[["--now"]], [[]]])(
     "cannot be started or cleaned, but is ended by stop %j",
     async (options) => {

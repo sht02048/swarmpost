@@ -22,7 +22,7 @@ import { answer } from "./answer.ts";
 export interface LeadActions {
   spawn(request: SpawnInput): Promise<SpawnOutput>;
   retire(request: RetireInput): Promise<void>;
-  finish(report: Report): string;
+  finish(report: Report): Promise<string>;
 }
 
 export interface AgentActions {
@@ -93,11 +93,13 @@ export function addLeadTools(
     "finish",
     {
       description:
-        "End the team with a report. Make it your last action: every agent, you included, is told to stop and ends within about 10 seconds. Call it when the tests that the spec names pass and every task in the plan is closed.",
+        "End the team with a report. Make it your last action: every agent, you included, is told to stop and ends within about 10 seconds, or when the wait is over if the team is already stopping. Call it when the tests that the spec names pass and every task in the plan is closed.",
       inputSchema: finishInputSchema,
       outputSchema: finishOutputSchema,
     },
     ({ report }) =>
-      answer<typeof finishOutputSchema>("finish", () => ({ report: actions.finish(report) })),
+      answer<typeof finishOutputSchema>("finish", async () => ({
+        report: await actions.finish(report),
+      })),
   );
 }

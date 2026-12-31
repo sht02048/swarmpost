@@ -92,7 +92,7 @@ lead ends on its own, or the supervisor cannot go on                            
 └── Supervisor: end every process → write the report → set the final state
 ```
 
-The report is the one that lead gave to `finish`. Without it, `report.ts` makes one from `PLAN.md`, the last posts, and the last activity of each agent. `plan.ts` reads the form of `PLAN.md` that `prompts/lead-rules.md` gives, so change them together.
+The report is the one that lead gave to `finish`, which is saved at once so that it survives a killed supervisor. Without it, `report.ts` makes one from `PLAN.md`, the last posts, and the last activity of each agent. `plan.ts` reads the form of `PLAN.md` that `prompts/lead-rules.md` gives, so change them together.
 
 When every agent has been idle for `idleMinutes`, `IdleWatch` lets `supervisor` ask lead once, by DM. It asks again only after an agent has used a tool since the last question.
 

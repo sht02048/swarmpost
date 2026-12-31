@@ -14,12 +14,13 @@ const TABLE_RULE = /^[\s|:-]+$/;
 const CELL_BORDER = /(?<!\\)\|/;
 const CHECKBOX = /^\s*[-*+]\s+\[([ xX])\]\s+(.+)$/;
 const LIST_ITEM = /^\s*(?:[-*+]|\d+[.)])\s+(.+)$/;
-const HEADING = /^#+\s+(.+)$/;
+const HEADING = /^(#+)\s+(.+)$/;
+const INTERPRETATIONS = /^(?:\d+[.)]\s*)?interpretations\b/i;
 const STATE_COLUMN = /^(?:state|status)$/i;
 const OWNER_COLUMN = /^owner$/i;
 const DECORATION = /[^\p{L}\s]/gu;
 const DONE = /^(?:done|complete|completed|finished)$/i;
-const PARTIAL = /^(?:partial|partly|partially)(?: done)?$/i;
+const PARTIAL = /^(?:partial|partly|partially)\b/i;
 
 function readState(state: string): ReportItem["status"] {
   const words = toOneLine(state.replaceAll(DECORATION, " "));
@@ -93,17 +94,29 @@ function readCheckboxes(lines: string[]): ReportItem[] {
 }
 
 function readInterpretations(lines: string[]): string[] {
-  const start = lines.findIndex((line) =>
-    /^interpretations\b/i.test(HEADING.exec(line)?.[1] ?? ""),
-  );
-  if (start === -1) {
-    return [];
+  const entries: string[] = [];
+  let sectionLevel: number | undefined;
+  let continues = false;
+  for (const line of lines) {
+    const [, marks = "", title = ""] = HEADING.exec(line) ?? [];
+    if (marks !== "") {
+      if (sectionLevel === undefined || marks.length <= sectionLevel) {
+        sectionLevel = INTERPRETATIONS.test(title) ? marks.length : undefined;
+      }
+      continues = false;
+    } else if (sectionLevel !== undefined && line.trim() !== "") {
+      const item = LIST_ITEM.exec(line)?.[1];
+      if (item === undefined && continues) {
+        entries.push(`${entries.pop() ?? ""} ${line.trim()}`);
+      } else {
+        entries.push((item ?? line).trim());
+      }
+      continues = true;
+    } else {
+      continues = false;
+    }
   }
-  const section = lines.slice(start + 1);
-  const end = section.findIndex((line) => HEADING.test(line));
-  return section
-    .slice(0, end === -1 ? undefined : end)
-    .flatMap((line) => LIST_ITEM.exec(line)?.[1]?.trim() ?? []);
+  return entries;
 }
 
 export async function readPlan(path: string): Promise<Plan> {
@@ -117,9 +130,9 @@ export async function readPlan(path: string): Promise<Plan> {
       interpretations: readInterpretations(lines),
     };
   } catch (error) {
-    if (hasErrorCode(error, "ENOENT")) {
-      return EMPTY;
+    if (!hasErrorCode(error, "ENOENT")) {
+      console.error("Could not read PLAN.md:", error);
     }
-    throw error;
+    return EMPTY;
   }
 }

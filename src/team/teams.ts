@@ -222,10 +222,15 @@ function signalSupervisor(pid: number, signal: NodeJS.Signals): void {
   }
 }
 
+export interface WrapUp {
+  graceMs: number;
+  onStart: () => void;
+}
+
 export async function stopTeam(
   teamsDir: string,
   name: string,
-  graceMs: number | null,
+  wrapUp: WrapUp | null,
 ): Promise<TeamState> {
   const team = requireTeam(teamsDir, name);
   const { snapshot, supervisor } = readTeam(team);
@@ -236,11 +241,12 @@ export async function stopTeam(
     throw new OperatorError(`Team ${name} has already ended (${snapshot.team.state}).`);
   }
   if (supervisor === "running") {
-    signalSupervisor(snapshot.team.supervisorPid, graceMs === null ? "SIGTERM" : WRAP_UP_SIGNAL);
+    signalSupervisor(snapshot.team.supervisorPid, wrapUp === null ? "SIGTERM" : WRAP_UP_SIGNAL);
+    wrapUp?.onStart();
   } else {
     await launchSupervisor(team, "end-orphans");
   }
-  await waitUntilSupervisorEnds(team, name, STOP_TIMEOUT_MS + (graceMs ?? 0));
+  await waitUntilSupervisorEnds(team, name, STOP_TIMEOUT_MS + (wrapUp?.graceMs ?? 0));
   const state = readTeamDatabase(team.database)?.team.state;
   if (state === undefined || !hasEnded(state)) {
     throw new OperatorError(

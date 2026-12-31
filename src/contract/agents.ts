@@ -115,5 +115,5 @@ export const finishInputSchema = z.object({
   }),
 });
 
-/** Output of the board tool `finish`: where the report is once every agent has ended. */
+/** Output of the board tool `finish`: the path of the readable report. */
 export const finishOutputSchema = z.object({ report: z.string() });

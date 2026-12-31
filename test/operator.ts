@@ -247,10 +247,8 @@ export class Operator implements AsyncDisposable {
     if (!existsSync(this.#record)) {
       return [];
     }
-    return readFileSync(this.#record, "utf8")
-      .trimEnd()
-      .split("\n")
-      .map((line) => recordSchema.parse(JSON.parse(line)));
+    const completeLines = readFileSync(this.#record, "utf8").split("\n").slice(0, -1);
+    return completeLines.map((line) => recordSchema.parse(JSON.parse(line)));
   }
 
   starts(): StartRecord[] {

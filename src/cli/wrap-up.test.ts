@@ -1,3 +1,5 @@
+import { chmodSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { isAlive, Operator, waitFor } from "../../test/operator.ts";
@@ -17,7 +19,12 @@ const PLAN = `# Plan
 
 ## Interpretations
 
-- Item 1: the greeting is in English.
+- Item 1: the greeting is in English,
+  because the spec is.
+
+### Colours
+
+Item 2: any colour will do.
 
 ## Notes
 
@@ -64,7 +71,10 @@ describe.concurrent("stop", () => {
         { spec: "Read the spec", status: "done" },
         { spec: "Write the notes", status: "not_done" },
       ],
-      deviations: ["Item 1: the greeting is in English."],
+      deviations: [
+        "Item 1: the greeting is in English, because the spec is.",
+        "Item 2: any colour will do.",
+      ],
       prs: [],
     });
     for (const text of [
@@ -86,6 +96,27 @@ describe.concurrent("stop", () => {
 
     expect(stderr).toBe("The agents get 60 seconds to commit and push.\n");
     expect(stdout).toBe("Team hello is stopped.\n");
+  });
+
+  it("reports even when it cannot read the plan", async () => {
+    await using operator = new Operator();
+    operator.writeConfig("stopGraceSeconds = 0.1");
+    await start(operator);
+    await operator.waitForState("hello", "idle");
+    operator.writePlan("hello", PLAN);
+    chmodSync(join(operator.teamsDir, "hello/shared/PLAN.md"), 0o000);
+
+    await operator.run("stop", "hello");
+
+    const { report } = (await operator.status("hello")).team;
+    expect(report?.items).toEqual([]);
+    expect(report?.summary).toContain("PLAN.md has no tasks that swarmpost can read");
+  });
+
+  it("does not promise time to the agents of a team that does not exist", async () => {
+    await using operator = new Operator();
+
+    expect((await operator.run("stop", "nobody")).stderr).toBe("There is no team named nobody.\n");
   });
 
   it("ends at once when stop --now comes during the wait", async () => {

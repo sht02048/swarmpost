@@ -64,7 +64,7 @@ export interface RosterServices {
   server: BoardServer;
   delivery: Delivery;
   stop: AbortSignal;
-  onFinish: (report: Report) => void;
+  onFinish: (report: Report) => Promise<void>;
   onError: (error: unknown) => void;
 }
 
@@ -137,9 +137,9 @@ export class Roster {
     });
   }
 
-  #finishAsLead(report: Report): string {
+  async #finishAsLead(report: Report): Promise<string> {
     const { onFinish, team } = this.#services;
-    onFinish(report);
+    await onFinish(report);
     return team.reportText;
   }
 

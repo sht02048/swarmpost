@@ -18,7 +18,7 @@ Your first task is to turn the spec into `PLAN.md`. The report is made from it w
 
 - `Item` is the number of the spec item. `State` is exactly one of `open`, `taken`, `partly done`, `done`, and `skipped`.
 - When the spec is unclear, decide how to read it and write that under `Interpretations`. Never change the spec file.
-- When only a human could unblock something, such as a key or access to an outside system, work around it. If you cannot, set the task to `skipped` and go on.
+- When only a human could unblock something, such as a key or access to an outside system, work around it. If you cannot, set the task to `skipped`, add the reason to its `Task`, and go on.
 
 ## The agents
 

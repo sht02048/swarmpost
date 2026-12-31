@@ -74,11 +74,19 @@ export class Supervisor {
 
   async #endTeam(ending: Ending): Promise<void> {
     try {
-      await saveReport(this.#team, readManifest(this.#team).name, await this.#closeReport(ending));
+      await this.#save(await this.#closeReport(ending));
+    } catch (error) {
+      console.error("Could not make the report:", error);
+    }
+    this.#database.endTeam(ending.state, ending.state === "failed" ? ending.reason : null);
+  }
+
+  async #save(report: Report): Promise<void> {
+    try {
+      await saveReport(this.#team, readManifest(this.#team).name, report);
     } catch (error) {
       console.error("Could not write the report:", error);
     }
-    this.#database.endTeam(ending.state, ending.state === "failed" ? ending.reason : null);
   }
 
   async #closeReport(ending: Ending): Promise<Report> {
@@ -128,11 +136,12 @@ export class Supervisor {
     }
   }
 
-  #acceptReport(report: Report): void {
+  async #acceptReport(report: Report): Promise<void> {
     if (this.#report !== undefined) {
       throw new BoardError("You have already finished the team. It is ending now.");
     }
     this.#report = report;
+    await this.#save(report);
     this.#finished.resolve();
   }
 
