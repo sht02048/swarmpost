@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { appendFile } from "node:fs/promises";
 import type { Writable } from "node:stream";
 
@@ -7,6 +8,20 @@ export interface UserMessage {
   parent_tool_use_id: null;
   priority?: "now";
   origin?: { kind: "human" };
+}
+
+export interface InterruptRequest {
+  type: "control_request";
+  request_id: string;
+  request: { subtype: "interrupt" };
+}
+
+export function createInterrupt(): InterruptRequest {
+  return {
+    type: "control_request",
+    request_id: randomUUID(),
+    request: { subtype: "interrupt" },
+  };
 }
 
 export function createUserMessage(
@@ -32,7 +47,7 @@ export class AgentInput {
     stdin.on("error", (error) => console.error(`stdin: ${error.message}`));
   }
 
-  send(message: UserMessage): Promise<boolean> {
+  send(message: UserMessage | InterruptRequest): Promise<boolean> {
     const sent = this.#last.then(() => this.#write(`${JSON.stringify(message)}\n`));
     this.#last = sent.catch(() => undefined);
     return sent;

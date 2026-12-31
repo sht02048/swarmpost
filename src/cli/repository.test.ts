@@ -155,7 +155,8 @@ describe.concurrent("the end of a team with a repository", () => {
   });
 
   it("keeps the clones of a team that failed", async () => {
-    await using operator = new Operator({ turns: [[], [{ do: "exit", code: 3 }]] });
+    const dying = [{ do: "exit" as const, code: 3 }];
+    await using operator = new Operator({ turns: [[], dying], resumed: [dying] });
     await startOn(operator, await createOriginal(operator));
 
     await operator.run("say", "hello", "Go on.");

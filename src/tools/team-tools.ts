@@ -18,6 +18,8 @@ import {
   spawnOutputSchema,
 } from "../contract/index.ts";
 import { answer } from "./answer.ts";
+import type { RunBrowser } from "./browser-tool.ts";
+import { describeTools } from "./definitions.ts";
 import type { GitHubActions } from "./github-tools.ts";
 
 export interface LeadActions {
@@ -30,6 +32,7 @@ export interface AgentActions {
   leave(summary: string): void;
   asLead?: LeadActions;
   onGitHub?: GitHubActions;
+  runBrowser?: RunBrowser;
 }
 
 export function addDoneTool(server: McpServer, agent: string, actions: AgentActions): void {
@@ -58,8 +61,7 @@ export function addLeadTools(
   server.registerTool(
     "spawn",
     {
-      description:
-        "Start a new agent with a soul. It waits for its first task, so send it a DM right after this. Refused when the soul is not valid, the name was used before, or the team is at a limit.",
+      description: `Start a new agent with a soul. It waits for its first task, so send it a DM right after this. Refused when the soul is not valid, the name was used before, the team is at a limit, or a tool is not available. Tools: ${describeTools()}`,
       inputSchema: spawnInputSchema,
       outputSchema: spawnOutputSchema,
     },

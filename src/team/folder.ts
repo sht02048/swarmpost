@@ -10,7 +10,7 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { z } from "zod";
 
 import { teamLimitsSchema, type TeamLimits, teamNameSchema } from "../contract/index.ts";
@@ -46,6 +46,7 @@ export interface TeamFolder {
   database: string;
   boardAccess: string;
   supervisorLock: string;
+  portLocks: string;
 }
 
 export interface AgentFolder {
@@ -87,6 +88,7 @@ export function openTeamFolder(root: string): TeamFolder {
     database: join(state, "team.db"),
     boardAccess: join(state, "board-access.json"),
     supervisorLock: join(state, "supervisor.lock"),
+    portLocks: join(dirname(root), ".ports"),
   };
 }
 

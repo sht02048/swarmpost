@@ -65,7 +65,8 @@ A post takes this way:
 send (agent, /mcp) or swarmpost say (/say)
 └── Board.post: seq, room, author from the token, recipients
     └── Delivery: for each recipient, the posts after its delivery cursor
-        └── AgentInput: input log, then stdin, then the cursor moves
+        └── AgentInput: input log, then stdin
+            └── the agent's next output: the cursor moves
 ```
 
 An agent joins and leaves this way:
@@ -76,11 +77,26 @@ spawn (lead, /mcp)
     ├── #general: "joined: <name> — <first line of its soul>", from supervisor
     └── first input: spec, plan, roster, the last 30 posts; then Delivery takes over
 
-retire (lead), done (any other agent, after its turn ends), or a crash
+retire (lead), done (any other agent, after its turn ends), or one crash too many
 └── Roster: end the process, free the place, "left: <name> (<why>)" in #general
 ```
 
-An agent that is retired or done is off the board at once, so posts to it are refused, and it is `gone` when its process has ended. Lead gets no notice of what it did itself. An agent that crashed is `dead` and stays in its rooms.
+An agent that is retired or done is off the board at once, so posts to it are refused, and it is `gone` when its process has ended. Lead gets no notice of what it did itself. An agent that crashed for good is `dead` and stays in its rooms.
+
+A crashed agent comes back this way:
+
+```text
+the process ends, or AgentProcess ends it: working, no output for silentMinutes, no answer to an interrupt
+└── Roster: end what it started → dead → at most 3 restarts within restartWindowMinutes
+    ├── restart: new token and settings, claude --resume <session id> → restart notice → Delivery from the cursor
+    └── too many: "left: <name> (dead: …)" in #general, DM to lead; for lead itself, the team fails
+```
+
+An agent that died before its first output has no conversation to resume. It starts again with `--session-id` and its first input, which the database keeps until then.
+
+`swarmpost resume` starts a supervisor for a team that has none. It checks that `claude` runs, ends the processes that the old supervisor left, opens the board at a new address, and restarts every agent that is not `gone` in the same way. If the check fails, the team stays as it was.
+
+`src/tools/definitions.ts` has every tool that lead can grant: its description, where it runs, the settings that it changes, and whether only one agent at a time can use it. `AgentLauncher` gives an agent with `local-ports` a range of ports. A lock file in `.ports`, next to the team folders, keeps the teams of one computer apart.
 
 With a repository, a commit takes this way:
 
@@ -125,11 +141,11 @@ A team folder has these parts:
 
 The lock is an SQLite file with an open exclusive transaction. The operating system frees it when the supervisor dies, so `status` does not take another process with the same pid for the supervisor.
 
-The supervisor looks at the process tree of each agent every 2 seconds. When an agent crashes, it can miss a tool process that started after the last look.
+The supervisor looks at the process tree of each agent every 2 seconds. When an agent crashes, it can miss a tool process that started after the last look, unless that is in the agent's own process group or listens on one of its ports.
 
 ## The fake `claude`
 
-`test/fake-claude.ts` speaks stream-json. It plays a scenario, one list of steps for each user message, and records its arguments, the names of its environment variables, and its stdin. The step `board` calls a board tool with the address and token of its MCP config. To teach it something new, add a step to `test/fake-claude-format.ts`. `test/operator.ts` gives each test its own home folder and puts the fake on `PATH` as `claude`. `startCrew` starts a team with more agents than the lead, through `test/crew-supervisor.ts`, without the notices that `spawn` posts. `test/repository.ts` makes a local original repository and runs real git in an agent's clone. Tests do not run the sandbox.
+`test/fake-claude.ts` speaks stream-json. It plays a scenario, one list of steps for each user message, and records its arguments, the names of its environment variables, and its stdin. A process that was started with `--resume` plays the lists in `resumed` instead of `turns`. The step `board` calls a board tool with the address and token of its MCP config. To teach it something new, add a step to `test/fake-claude-format.ts`. `test/operator.ts` gives each test its own home folder and puts the fake on `PATH` as `claude`. `startCrew` starts a team with more agents than the lead, through `test/crew-supervisor.ts`, without the notices that `spawn` posts. `test/repository.ts` makes a local original repository and runs real git in an agent's clone. Tests do not run the sandbox.
 
 ## Skills
 

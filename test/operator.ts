@@ -255,6 +255,10 @@ export class Operator implements AsyncDisposable {
     return this.records().filter((record) => record.kind === "start");
   }
 
+  startsOf(agent: string): StartRecord[] {
+    return this.starts().filter((start) => start.agent === agent);
+  }
+
   stdinLines(agent = "lead"): string[] {
     return this.records().flatMap((record) =>
       record.kind === "stdin" && record.agent === agent ? [record.line] : [],
@@ -279,6 +283,28 @@ export class Operator implements AsyncDisposable {
       const posts = this.postsGivenTo(agent);
       return posts.some(isLast) ? posts : undefined;
     });
+  }
+
+  inputsOfRun(agent: string, run: number): string[] {
+    const records = this.records();
+    const start = records.filter((entry) => entry.kind === "start" && entry.agent === agent)[run];
+    return start === undefined
+      ? []
+      : records
+          .slice(records.indexOf(start))
+          .flatMap((entry) =>
+            entry.kind === "stdin" && entry.agent === agent ? [entry.line] : [],
+          );
+  }
+
+  async killSupervisor(team: string): Promise<void> {
+    const call = await waitFor("caffeinate", async () => this.caffeinateCalls().at(-1));
+    process.kill(Number(call.slice(3)), "SIGKILL");
+    await this.waitForStatus(
+      team,
+      "without a supervisor",
+      (status) => status.team.supervisor === "missing",
+    );
   }
 
   caffeinateCalls(): string[] {

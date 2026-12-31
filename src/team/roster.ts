@@ -14,19 +14,21 @@ import {
 } from "../contract/index.ts";
 import type { Delivery } from "../delivery/delivery.ts";
 import { createUserMessage } from "../delivery/input.ts";
-import { AgentProcess } from "../runner/agent-process.ts";
-import { readSubscriptionToken } from "../runner/subscription-token.ts";
-import { createAgentEnvironment } from "../sandbox/environment.ts";
+import type { AgentProcess } from "../runner/agent-process.ts";
+import { NO_USAGE } from "../runner/usage.ts";
 import type { BoardServer } from "../tools/board-server.ts";
-import type { GitHubActions } from "../tools/github-tools.ts";
 import type { AgentActions } from "../tools/team-tools.ts";
-import { writeAgentFiles } from "./agent-files.ts";
+import { AgentLauncher } from "./agent-launcher.ts";
 import type { Config } from "./config.ts";
-import { type AgentActivity, isRunning, type TeamDatabase } from "./database.ts";
+import { type AgentActivity, type AgentRecord, isRunning, type TeamDatabase } from "./database.ts";
+import { describeDeath } from "./death-notice.ts";
 import { type AgentFolder, agentFolder, type TeamFolder } from "./folder.ts";
 import { IdleWatch } from "./idle-watch.ts";
 import { LEAD } from "./lead.ts";
-import { createCatchUp } from "./prompts.ts";
+import { describeError } from "./operator-error.ts";
+import { OutsideTools } from "./outside-tools.ts";
+import { createCatchUp, type TeamMember } from "./prompts.ts";
+import { MAX_RESTARTS, RestartLimit } from "./restart-limit.ts";
 import { adviseOnLength, describeSoul, readFirstLine, toOneLine } from "./soul.ts";
 import type { TeamRepository } from "./team-repository.ts";
 import { MINUTE_MS, waitAtMost } from "./timer.ts";
@@ -36,6 +38,8 @@ const LAST_TURN_MS = 10_000;
 const EVERY_AGENT_HAS: AgentTool[] = ["board"];
 const ENDING = "The team is ending, so nobody can join.";
 const STOPPING = "Stopping: commit and push what you have now, then stop";
+const RESTARTED =
+  "You were restarted. Check `git status` in your work folder first. For any command whose outcome is unknown, verify it by the time and content of its results, and rerun it if needed.";
 const FINISHED = "Finished: lead has closed the team with a report. Stop now.";
 
 export interface AgentPlan {
@@ -45,11 +49,26 @@ export interface AgentPlan {
   createFirstInput: (folder: AgentFolder) => string;
 }
 
-export interface RunningAgent {
-  plan: AgentPlan;
+interface RunningAgent {
+  name: string;
+  sessionId: string;
+  soulFirstLine: string;
+  tools: AgentTool[];
   folder: AgentFolder;
+  restarts: RestartLimit;
   process: AgentProcess;
+  stopTools: AbortController;
   closed: Promise<void>;
+}
+
+type AgentIdentity = Pick<
+  RunningAgent,
+  "name" | "sessionId" | "soulFirstLine" | "tools" | "folder"
+>;
+
+interface Exit {
+  cause: string;
+  isCrash: boolean;
 }
 
 interface Departure {
@@ -68,6 +87,7 @@ export interface RosterServices {
   repository: TeamRepository | undefined;
   stop: AbortSignal;
   onFinish: (report: Report) => Promise<void>;
+  onLeadDeath: (cause: string) => void;
   onError: (error: unknown) => void;
 }
 
@@ -77,11 +97,19 @@ export class Roster {
   readonly #departures = new Map<string, Departure>();
   readonly #spawning = new Set<Promise<SpawnOutput>>();
   readonly #idleWatch: IdleWatch;
+  readonly #launcher: AgentLauncher;
+  readonly #outsideTools: OutsideTools;
   #closed = false;
   #ending = false;
 
   constructor(services: RosterServices) {
     this.#services = services;
+    this.#launcher = new AgentLauncher(services);
+    this.#outsideTools = new OutsideTools({
+      repository: services.repository,
+      browserCommand: services.config.browserCommand,
+      database: services.database,
+    });
     this.#idleWatch = new IdleWatch(
       services.config.idleMinutes * MINUTE_MS,
       () => this.#askLeadToFinish(),
@@ -89,15 +117,47 @@ export class Roster {
     );
   }
 
-  async start(plans: AgentPlan[]): Promise<RunningAgent[]> {
-    const agents: RunningAgent[] = [];
+  async start(plans: AgentPlan[]): Promise<void> {
+    const launched: [RunningAgent, AgentPlan][] = [];
     for (const plan of plans) {
-      agents.push(await this.#launch(plan));
+      launched.push([await this.#launch(plan), plan]);
     }
-    for (const agent of agents) {
-      this.#giveFirstInput(agent);
+    for (const [agent, plan] of launched) {
+      this.#giveFirstInput(agent, plan.createFirstInput(agent.folder));
     }
-    return agents;
+  }
+
+  async resume(records: AgentRecord[]): Promise<void> {
+    const failures: string[] = [];
+    for (const record of records) {
+      try {
+        await this.#resumeAgent(record);
+      } catch (error) {
+        if (record.name === LEAD || this.#isEnding()) {
+          throw error;
+        }
+        await this.#services.server.dismiss(record.name);
+        this.#launcher.releasePortsOf(record.name);
+        this.#services.database.endAgent(record.name, "dead");
+        failures.push(`${record.name} could not be brought back: ${describeError(error)}`);
+      }
+    }
+    for (const failure of failures) {
+      this.#services.board.post({ author: SUPERVISOR, to: [LEAD], body: failure.slice(0, 2_000) });
+    }
+  }
+
+  async #resumeAgent({ name, sessionId, soulFirstLine, tools }: AgentRecord): Promise<void> {
+    const folder = agentFolder(this.#services.team, name);
+    await this.#services.repository?.reconnect(folder.work);
+    const identity = { name, sessionId, soulFirstLine, tools, folder };
+    this.#continueConversation(await this.#startProcess(identity, this.#createRestartLimit()));
+  }
+
+  announceLeft(names: string[]): void {
+    for (const name of names) {
+      this.#announce(`left: ${name} (it left just before the team was resumed)`, []);
+    }
   }
 
   async finish(): Promise<void> {
@@ -117,6 +177,7 @@ export class Roster {
     this.#ending = true;
     await this.#admitNobody();
     await Promise.all([...this.#agents.values()].map((agent) => this.#end(agent)));
+    this.#launcher[Symbol.dispose]();
   }
 
   async #close(notice: string, alreadyKnownTo: string[]): Promise<void> {
@@ -148,20 +209,13 @@ export class Roster {
 
   async #spawn({ name, soul, tools }: SpawnInput): Promise<SpawnOutput> {
     this.#checkPlace(name);
-    if (tools.includes("github") && this.#services.repository === undefined) {
-      throw new BoardError("This team has no repository, so no agent can have github.");
-    }
+    this.#outsideTools.check(tools);
     const { team, board } = this.#services;
-    const agent = await this.#launch({
-      name,
-      soul,
-      tools,
-      createFirstInput: (folder) =>
-        createCatchUp(team, folder, this.#peersOf(name), board.recentPosts(name, CATCH_UP_POSTS)),
-    });
+    const agent = await this.#launch({ name, soul, tools });
     this.#announce(`joined: ${name} — ${describeSoul(soul)}`, [LEAD]);
     board.addAgent(name);
-    this.#giveFirstInput(agent);
+    const recent = board.recentPosts(name, CATCH_UP_POSTS);
+    this.#giveFirstInput(agent, createCatchUp(team, agent.folder, this.#peersOf(name), recent));
     const advice = adviseOnLength(soul);
     return advice === undefined ? { name } : { name, advice };
   }
@@ -212,19 +266,16 @@ export class Roster {
     this.#services.board.removeAgent(name);
   }
 
-  #peersOf(name: string): AgentPlan[] {
-    return [...this.#agents.values()]
-      .map(({ plan }) => plan)
-      .filter((peer) => peer.name !== name && !this.#departures.has(peer.name));
+  #peersOf(name: string): TeamMember[] {
+    return [...this.#agents.values()].filter(
+      (peer) => peer.name !== name && !this.#departures.has(peer.name),
+    );
   }
 
-  #actionsOf({ name, tools }: AgentPlan): AgentActions {
-    const { repository } = this.#services;
+  #actionsOf({ name, tools, folder }: AgentIdentity, signal: AbortSignal): AgentActions {
     return {
       leave: (summary) => this.#leave(name, summary),
-      ...(repository !== undefined && tools.includes("github")
-        ? { onGitHub: this.#githubActionsOf(name, repository) }
-        : {}),
+      ...this.#outsideTools.actionsOf({ name, tools, directory: folder.work, signal }),
       ...(name === LEAD
         ? {
             asLead: {
@@ -234,16 +285,6 @@ export class Roster {
             },
           }
         : {}),
-    };
-  }
-
-  #githubActionsOf(name: string, { github }: TeamRepository): GitHubActions {
-    return {
-      push: ({ branch }) => github.push(branch),
-      openPr: (request) =>
-        github.openPr(request, (url) =>
-          this.#services.database.addPullRequest(url, request.branch, name),
-        ),
     };
   }
 
@@ -263,7 +304,9 @@ export class Roster {
         `The team has made ${agents.length} agents, lead included, and its limit is ${limits.maxTotal} in total. Nobody can join any more, so give the work to the agents that are there.`,
       );
     }
-    const running = agents.filter((agent) => agent.name !== LEAD && isRunning(agent)).length;
+    const running = agents.filter(
+      (agent) => agent.name !== LEAD && (isRunning(agent) || this.#agents.has(agent.name)),
+    ).length;
     if (running >= limits.maxAgents) {
       throw new BoardError(
         `The team has ${running} agents besides lead, and its limit is ${limits.maxAgents} at once. Retire one, or wait until one is done.`,
@@ -282,90 +325,198 @@ export class Roster {
     }
   }
 
-  #giveFirstInput({ plan, folder, process }: RunningAgent): void {
+  #giveFirstInput(agent: RunningAgent, input: string): void {
+    this.#services.database.setFirstInput(agent.name, input);
+    this.#giveInput(agent, input);
+  }
+
+  #continueConversation(agent: RunningAgent): void {
+    this.#giveInput(agent, this.#recordOf(agent.name)?.firstInput ?? RESTARTED);
+  }
+
+  #giveInput({ name, process }: RunningAgent, input: string): void {
     const { delivery, onError } = this.#services;
-    process.send(createUserMessage(plan.createFirstInput(folder))).then((delivered) => {
-      if (delivered && !this.#departures.has(plan.name)) {
-        delivery.attach(plan.name, process);
+    process.send(createUserMessage(input)).then((delivered) => {
+      if (delivered && !this.#departures.has(name)) {
+        delivery.attach(name, process);
       }
     }, onError);
   }
 
-  async #launch(plan: AgentPlan): Promise<RunningAgent> {
-    const { database, server } = this.#services;
+  #recordOf(name: string): AgentRecord | undefined {
+    return this.#services.database.read()?.agents.find((agent) => agent.name === name);
+  }
+
+  #createRestartLimit(): RestartLimit {
+    return new RestartLimit(this.#services.config.restartWindowMinutes * MINUTE_MS);
+  }
+
+  async #launch(plan: Omit<AgentPlan, "createFirstInput">): Promise<RunningAgent> {
+    const { team, database, server } = this.#services;
     const { name, soul } = plan;
-    const sessionId = randomUUID();
-    database.addAgent({
+    const identity: AgentIdentity = {
       name,
-      sessionId,
+      sessionId: randomUUID(),
       soulFirstLine: readFirstLine(soul),
       tools: [...new Set([...EVERY_AGENT_HAS, ...plan.tools])],
-    });
+      folder: agentFolder(team, name),
+    };
+    database.addAgent(identity);
     try {
-      const agent = await this.#startProcess(plan, sessionId);
-      this.#agents.set(name, agent);
-      return agent;
+      await this.#launcher.createFolder(identity.folder, plan);
+      return await this.#startProcess(identity, this.#createRestartLimit());
     } catch (error) {
       await server.dismiss(name);
+      this.#launcher.releasePortsOf(name);
       database.removeAgent(name);
       throw error;
     }
   }
 
-  async #startProcess(plan: AgentPlan, sessionId: string): Promise<RunningAgent> {
-    const { team, config, server, repository } = this.#services;
-    const { name, soul } = plan;
-    const folder = agentFolder(team, name);
-    const token = readSubscriptionToken();
-    await writeAgentFiles(team, folder, {
-      name,
-      soul,
-      boardUrl: server.mcpUrl,
-      boardToken: server.admit(name, this.#actionsOf(plan)),
-      allowedDomains: config.allowedDomains,
-      repository,
-    });
-    await repository?.clone(folder.work);
-    if (this.#closed) {
+  async #startProcess(identity: AgentIdentity, restarts: RestartLimit): Promise<RunningAgent> {
+    const running = await this.#runProcess(identity);
+    if (running === undefined) {
       throw new BoardError(ENDING);
     }
-    const process = new AgentProcess(
-      {
-        command: config.claudeCommand,
-        sessionId,
-        folder,
-        environment: createAgentEnvironment(folder.temporary, token),
-      },
-      (activity) => this.#recordActivity(name, activity),
-    );
-    const closed = this.#closeAfterExit(name, process);
-    closed.catch(this.#services.onError);
-    return { plan, folder, process, closed };
+    const agent = { ...identity, ...running, restarts, closed: Promise.resolve() };
+    this.#agents.set(agent.name, agent);
+    agent.closed = this.#keepAlive(agent);
+    agent.closed.catch(this.#services.onError);
+    return agent;
   }
 
-  async #closeAfterExit(name: string, process: AgentProcess): Promise<void> {
-    const { database, server, delivery, stop } = this.#services;
+  async #runProcess(
+    identity: AgentIdentity,
+  ): Promise<Pick<RunningAgent, "process" | "stopTools"> | undefined> {
+    const { database, delivery, onError } = this.#services;
+    const { name, tools, folder, sessionId } = identity;
+    const record = this.#recordOf(name);
+    const stopTools = new AbortController();
+    let hasAnswered = false;
+    const process = await this.#launcher.start({
+      name,
+      tools,
+      folder,
+      sessionId,
+      isNewConversation: record?.conversationStarted !== true,
+      earlierUsage: record ?? NO_USAGE,
+      actions: this.#actionsOf(identity, stopTools.signal),
+      isStillWanted: () => !this.#closed && !this.#isEnding() && !this.#departures.has(name),
+      handlers: {
+        onActivity: (activity) => this.#recordActivity(name, activity),
+        onOutput: () => {
+          try {
+            if (!hasAnswered) {
+              database.startConversation(name);
+              hasAnswered = true;
+            }
+            delivery.confirm(name);
+          } catch (error) {
+            onError(error);
+          }
+        },
+        onError,
+      },
+    });
+    if (process === undefined) {
+      return undefined;
+    }
+    database.reviveAgent(name);
+    return { process, stopTools };
+  }
+
+  async #keepAlive(agent: RunningAgent): Promise<void> {
+    let exit = await this.#closeAfterExit(agent);
+    while (exit.isCrash && this.#mayRestart(agent)) {
+      const failure = await this.#restart(agent, exit.cause);
+      exit = failure ?? (await this.#closeAfterExit(agent));
+    }
+    await this.#part(agent, exit);
+  }
+
+  #mayRestart({ name, restarts }: RunningAgent): boolean {
+    return !this.#closed && !this.#departures.has(name) && restarts.allowOne();
+  }
+
+  async #restart(agent: RunningAgent, cause: string): Promise<Exit | undefined> {
+    const { name } = agent;
+    this.#services.database.endAgent(name, "dead");
+    console.error(`${new Date().toISOString()} ${name} died (${cause}) and is restarted`);
+    try {
+      const running = await this.#runProcess(agent);
+      if (running === undefined) {
+        await this.#services.server.dismiss(name);
+        return { cause, isCrash: true };
+      }
+      Object.assign(agent, running);
+      if (this.#isEnding() || this.#departures.has(name)) {
+        await running.process.end();
+      }
+      this.#continueConversation(agent);
+      return undefined;
+    } catch (error) {
+      await this.#services.server.dismiss(name);
+      return { cause: `it could not be restarted: ${describeError(error)}`, isCrash: true };
+    }
+  }
+
+  async #closeAfterExit({ name, process, stopTools }: RunningAgent): Promise<Exit> {
+    const { server, delivery } = this.#services;
     const cause = await process.exited;
-    const stopped = this.#ending || stop.aborted;
-    const crashed = !this.#departures.has(name);
+    const isCrash = !this.#isEnding() && !this.#departures.has(name);
     delivery.detach(name);
+    stopTools.abort();
     await server.dismiss(name);
     await process.end();
+    await this.#launcher.endServersOf(name);
+    return { cause, isCrash };
+  }
+
+  #isEnding(): boolean {
+    return this.#ending || this.#services.stop.aborted;
+  }
+
+  async #part(agent: RunningAgent, { cause, isCrash }: Exit): Promise<void> {
+    const { name } = agent;
     const departure = this.#departures.get(name);
-    database.endAgent(name, stopped || departure !== undefined ? "gone" : "dead");
+    const isDead = isCrash && departure === undefined && !this.#isEnding();
+    this.#services.database.endAgent(name, isDead ? "dead" : "gone");
+    this.#launcher.releasePortsOf(name);
     this.#agents.delete(name);
-    if (stopped || this.#ending) {
+    if (this.#isEnding()) {
       return;
     }
     this.#updateTeamState();
     const { why, knownTo } =
-      departure === undefined || crashed ? { why: `dead: ${cause}`, knownTo: [] } : departure;
+      departure === undefined || isCrash ? { why: `dead: ${cause}`, knownTo: [] } : departure;
     this.#announce(`left: ${name} (${toOneLine(why)})`, knownTo);
+    if (isDead && !this.#closed) {
+      await this.#reportDeath(agent, cause);
+    }
   }
 
-  async #end({ process, closed }: RunningAgent): Promise<void> {
-    await process.end();
-    await closed;
+  async #reportDeath({ name, folder, process }: RunningAgent, cause: string): Promise<void> {
+    const { board, config, team, onLeadDeath } = this.#services;
+    if (name === LEAD) {
+      onLeadDeath(cause);
+      return;
+    }
+    const body = await describeDeath({
+      name,
+      cause,
+      errorLog: folder.errorLog,
+      errorLogStart: process.errorLogStart,
+      plan: team.plan,
+      restarts: `it was restarted ${MAX_RESTARTS} times within ${config.restartWindowMinutes} minutes`,
+    });
+    if (!this.#isEnding()) {
+      board.post({ author: SUPERVISOR, to: [LEAD], body });
+    }
+  }
+
+  async #end(agent: RunningAgent): Promise<void> {
+    await agent.process.end();
+    await agent.closed;
   }
 
   #recordActivity(name: string, activity: AgentActivity): void {

@@ -2,7 +2,7 @@
 
 swarmpost runs a team of Claude Code agents on one large goal, usually a spec file. A lead agent turns the spec into a plan and brings in the agents it needs. The agents talk to each other directly on a message board, in channels, group chats, and direct messages, and a post reaches its readers within seconds. Nobody waits for a human: the lead decides, and what the team could not do goes in its final report.
 
-**Status:** early, not released. `new`, `start`, `status`, `list`, `chat`, `say`, `stop`, and `clean` work. The lead spawns and retires agents, they all talk on the board, a team can work on a git repository, and every team ends with a report. Bringing back agents that died comes next.
+**Status:** early, not released. Every command works. The lead spawns and retires agents, they all talk on the board, a team can work on a git repository, agents that die are restarted, and every team ends with a report.
 
 ## Requirements
 
@@ -20,6 +20,7 @@ swarmpost chat spec --after 40                  # read the posts after number 40
 swarmpost say spec "Skip item 2."             # a DM to the lead; or --to <name>, --room general
 swarmpost status spec --wait                  # return when the team has ended
 swarmpost stop spec                           # let the agents commit and push, then stop; --now skips that
+swarmpost resume spec                         # bring back a team whose supervisor died
 swarmpost clean spec                          # delete the folder of the ended team
 ```
 
@@ -42,22 +43,39 @@ swarmpost start --spec spec.md --repo https://github.com/acme/app.git --base mai
 - The lead can give an agent the tool `github`, which pushes a branch and opens pull requests with your `gh` login. Agents never see that login. This needs a GitHub address in `--repo`. swarmpost opens no pull request on its own and merges nothing.
 - When the team finishes or is stopped, the clones are deleted. What an agent did not push is lost then. The hub stays until `clean`. The clones of a team that failed stay too.
 
+## When something dies
+
+- An agent whose process ends is restarted with its conversation, and it gets the posts that it missed. An agent that is working but silent for 15 minutes is interrupted, and restarted if it does not answer.
+- After three restarts within 30 minutes, the agent stays dead and the lead gets a DM with its last error and its open tasks. When that happens to the lead, the team fails with a report.
+- When the supervisor itself dies, for example because the computer restarted, `status` shows `Supervisor  missing`. `swarmpost resume <team>` brings back every agent that had not left. Nothing does this on its own.
+
+## Servers and a browser
+
+The lead can give an agent two more tools:
+
+- `local-ports` lets it run dev and test servers on 20 ports of its own between 41000 and 48999. swarmpost stops what listens on them when the agent leaves. The sandbox then also lets the agent connect to every other server on your computer's localhost. On Linux, each sandboxed command has a localhost of its own, so other commands cannot reach the server.
+- `browser` runs the command in `browserCommand` with the arguments that the agent gives, one agent at a time. The command runs with your rights, outside the sandbox, so set only one that you trust an agent with. Without `browserCommand`, no agent can have this tool.
+
 ## Configuration
 
 `~/.config/swarmpost/config.toml` (or `$XDG_CONFIG_HOME/swarmpost/config.toml`) is optional. Every key is optional too:
 
-| Key                | Meaning                                                                                                   | Default                          |
-| ------------------ | --------------------------------------------------------------------------------------------------------- | -------------------------------- |
-| `teamsDir`         | Where the team folders go                                                                                 | `~/.local/share/swarmpost/teams` |
-| `claudeCommand`    | The `claude` to run                                                                                       | `claude`                         |
-| `maxAgents`        | Agents at once in a new team, without the lead                                                            | 8                                |
-| `maxTotal`         | Agents in total in a new team, with the lead and those that have left                                     | 16                               |
-| `stopGraceSeconds` | Seconds that agents get to commit and push after `stop` or at the time limit                              | 60                               |
-| `idleMinutes`      | Minutes that everyone is idle before swarmpost asks the lead to finish or go on                           | 30                               |
-| `githubCommand`    | The GitHub CLI to run                                                                                     | `gh`                             |
-| `mirrorSeconds`    | Seconds between two looks at the hub for changes to push to the original repository                       | 30                               |
-| `maxFileMegabytes` | The largest file that the hub takes, in MB                                                                | 5                                |
-| `allowedDomains`   | Domains that agents' commands can reach. The list replaces the default. Local addresses are not accepted. | npm, PyPI, and GitHub            |
+| Key                    | Meaning                                                                                                   | Default                          |
+| ---------------------- | --------------------------------------------------------------------------------------------------------- | -------------------------------- |
+| `teamsDir`             | Where the team folders go                                                                                 | `~/.local/share/swarmpost/teams` |
+| `claudeCommand`        | The `claude` to run                                                                                       | `claude`                         |
+| `maxAgents`            | Agents at once in a new team, without the lead                                                            | 8                                |
+| `maxTotal`             | Agents in total in a new team, with the lead and those that have left                                     | 16                               |
+| `stopGraceSeconds`     | Seconds that agents get to commit and push after `stop` or at the time limit                              | 60                               |
+| `idleMinutes`          | Minutes that everyone is idle before swarmpost asks the lead to finish or go on                           | 30                               |
+| `silentMinutes`        | Minutes that a working agent gives no output before swarmpost interrupts it                               | 15                               |
+| `interruptSeconds`     | Seconds that the agent gets to answer the interrupt before it is restarted                                | 60                               |
+| `restartWindowMinutes` | Minutes in which an agent is restarted at most three times                                                | 30                               |
+| `browserCommand`       | The browser command that the tool `browser` runs                                                          | none                             |
+| `githubCommand`        | The GitHub CLI to run                                                                                     | `gh`                             |
+| `mirrorSeconds`        | Seconds between two looks at the hub for changes to push to the original repository                       | 30                               |
+| `maxFileMegabytes`     | The largest file that the hub takes, in MB                                                                | 5                                |
+| `allowedDomains`       | Domains that agents' commands can reach. The list replaces the default. Local addresses are not accepted. | npm, PyPI, and GitHub            |
 
 Agents use your Claude Code login. To give them a token from `claude setup-token` instead, put it in `~/.config/swarmpost/secrets/claude-oauth-token` and run `chmod 600` on the file.
 

@@ -68,7 +68,10 @@ export class ProcessTree {
     return reading;
   }
 
-  #isKnown({ pid, startedAt }: ProcessEntry): boolean {
+  #isKnown({ pid, group, startedAt }: ProcessEntry): boolean {
+    if (pid !== this.#root && group === this.#root) {
+      return true;
+    }
     if (this.#members === undefined) {
       return pid === this.#root;
     }
@@ -122,7 +125,11 @@ export class ProcessTree {
 
 export async function findAgentProcesses(sessionIds: string[]): Promise<number[]> {
   return (await runPs("pid=,pgid=,command="))
-    .filter((line) => sessionIds.some((id) => line.includes(`--session-id ${id}`)))
+    .filter((line) =>
+      sessionIds.some(
+        (id) => line.includes(`--session-id ${id}`) || line.includes(`--resume ${id}`),
+      ),
+    )
     .flatMap((line) => {
       const [pid, group] = line.trim().split(/\s+/);
       return pid !== undefined && pid === group ? [Number(pid)] : [];

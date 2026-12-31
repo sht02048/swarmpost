@@ -20,3 +20,7 @@ export function findSecrets(text: string, isKnown: (secret: string) => boolean):
       .map(({ index }) => ({ kind, index })),
   );
 }
+
+export function hideKnownSecrets(text: string): string {
+  return SECRETS.reduce((hidden, [, pattern]) => hidden.replaceAll(pattern, "[secret]"), text);
+}

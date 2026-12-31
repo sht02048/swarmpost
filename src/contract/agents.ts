@@ -32,9 +32,11 @@ export const soulSchema = z
 
 /**
  * A tool that lead can name when it spawns an agent. Every agent has `board`. `github` gives the
- * tools `push` and `open_pr`, in a team with a repository.
+ * tools `push` and `open_pr`, in a team with a repository. `local-ports` is a permission without a
+ * tool to call: the agent can open the ports of its own range. `browser` gives the tool `browser`,
+ * when the operator has set a browser command.
  */
-export const agentToolSchema = z.enum(["board", "github"]);
+export const agentToolSchema = z.enum(["board", "github", "local-ports", "browser"]);
 
 /** A tool that lead can name when it spawns an agent. */
 export type AgentTool = z.infer<typeof agentToolSchema>;
@@ -48,9 +50,7 @@ export const spawnInputSchema = z.object({
   tools: z
     .array(agentToolSchema)
     .default([])
-    .describe(
-      "Tools besides the board tools, which every agent has. github: push branches to GitHub and open pull requests",
-    ),
+    .describe("Tools besides the board tools, which every agent has"),
 });
 
 /** Input of the board tool `spawn`. */

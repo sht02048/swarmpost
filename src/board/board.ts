@@ -90,6 +90,13 @@ export class Board implements Disposable {
     });
   }
 
+  isAgent(name: string): boolean {
+    return (
+      this.#database.prepare("SELECT 1 FROM delivery_cursors WHERE agent = ?").get(name) !==
+      undefined
+    );
+  }
+
   post(draft: NewPost): Post {
     const { post, recipients } = this.#transaction(() => this.#store(draft));
     this.#onPost(recipients);
@@ -167,15 +174,16 @@ export class Board implements Disposable {
     );
   }
 
-  pendingPosts(agent: string): PlacedPost[] {
+  pendingPosts(agent: string, given = 0): PlacedPost[] {
     return this.#place(
       this.#database
         .prepare(
           `SELECT posts.* FROM post_recipients JOIN posts USING (seq)
-         WHERE agent = ? AND seq > (SELECT seq FROM delivery_cursors WHERE agent = ?)
+         WHERE agent = ?1
+           AND seq > max(?2, (SELECT seq FROM delivery_cursors WHERE agent = ?1))
          ORDER BY seq`,
         )
-        .all(agent, agent)
+        .all(agent, given)
         .map(toPost),
     );
   }
@@ -292,22 +300,15 @@ export class Board implements Disposable {
       .map(toName);
   }
 
-  #isAgent(name: string): boolean {
-    return (
-      this.#database.prepare("SELECT 1 FROM delivery_cursors WHERE agent = ?").get(name) !==
-      undefined
-    );
-  }
-
   #requireAuthor(name: string): void {
-    if (!OUTSIDERS.includes(name) && !this.#isAgent(name)) {
+    if (!OUTSIDERS.includes(name) && !this.isAgent(name)) {
       throw new BoardError("You have left the team, so you cannot post any more.");
     }
   }
 
   #requireAgents(names: string[]): void {
     for (const name of names) {
-      if (!this.#isAgent(name)) {
+      if (!this.isAgent(name)) {
         throw new BoardError(`There is no agent named ${name}.`);
       }
     }

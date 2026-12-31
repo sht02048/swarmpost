@@ -14,6 +14,7 @@ export class Delivery {
   readonly #onError: (error: unknown) => void;
   readonly #receivers = new Map<string, Receiver>();
   readonly #busy = new Set<Receiver>();
+  readonly #unconfirmed = new Map<string, number>();
 
   constructor(board: Board, onError: (error: unknown) => void) {
     this.#board = board;
@@ -32,6 +33,15 @@ export class Delivery {
 
   detach(agent: string): void {
     this.#receivers.delete(agent);
+    this.#unconfirmed.delete(agent);
+  }
+
+  confirm(agent: string): void {
+    const seq = this.#unconfirmed.get(agent);
+    if (seq !== undefined) {
+      this.#unconfirmed.delete(agent);
+      this.#board.moveCursor(agent, seq);
+    }
   }
 
   #deliverTo(agent: string): void {
@@ -47,7 +57,7 @@ export class Delivery {
     try {
       let delivered = true;
       while (delivered && this.#receivers.get(agent) === receiver) {
-        const pending = this.#board.pendingPosts(agent);
+        const pending = this.#board.pendingPosts(agent, this.#unconfirmed.get(agent));
         const [next] = pending;
         if (next === undefined) {
           return;
@@ -66,7 +76,7 @@ export class Delivery {
     const { post, room } = pending;
     const delivered = await receiver.send(formatPost(post, room));
     if (delivered) {
-      this.#board.moveCursor(agent, post.seq);
+      this.#markGiven(agent, receiver, post.seq);
     }
     return delivered;
   }
@@ -87,7 +97,13 @@ export class Delivery {
         return false;
       }
     }
-    this.#board.moveCursor(agent, pending.at(-1)?.post.seq ?? 0);
+    this.#markGiven(agent, receiver, pending.at(-1)?.post.seq ?? 0);
     return true;
+  }
+
+  #markGiven(agent: string, receiver: Receiver, seq: number): void {
+    if (this.#receivers.get(agent) === receiver) {
+      this.#unconfirmed.set(agent, seq);
+    }
   }
 }

@@ -5,6 +5,8 @@ import { z } from "zod";
 import {
   type AgentState,
   agentStateSchema,
+  type AgentTool,
+  agentToolSchema,
   type TeamState,
   teamStateSchema,
   type TokenUsage,
@@ -46,7 +48,15 @@ const SCHEMA = `
   COMMIT;
 `;
 
+const ADDED_AGENT_COLUMNS = new Map([
+  ["first_input", "TEXT"],
+  ["conversation_started", "INTEGER NOT NULL DEFAULT 1"],
+  ["first_port", "INTEGER"],
+]);
+
 const stateRowSchema = z.object({ state: teamStateSchema });
+
+const columnRowSchema = z.object({ name: z.string() });
 
 const pullRequestRowSchema = z.object({ url: z.string() });
 
@@ -82,12 +92,15 @@ const agentRowSchema = z
     output_tokens: z.int(),
     cache_read_tokens: z.int(),
     cache_creation_tokens: z.int(),
+    first_input: z.string().nullable().default(null),
+    conversation_started: z.int().default(1),
+    first_port: z.int().nullable().default(null),
   })
   .transform((row) => ({
     name: row.name,
     sessionId: row.session_id,
     soulFirstLine: row.soul_first_line,
-    tools: z.array(z.string()).parse(JSON.parse(row.tools)),
+    tools: z.array(agentToolSchema).parse(JSON.parse(row.tools)),
     state: row.state,
     currentTool: row.current_tool,
     lastActivityAt: row.last_activity_at,
@@ -98,6 +111,9 @@ const agentRowSchema = z
       cacheRead: row.cache_read_tokens,
       cacheCreation: row.cache_creation_tokens,
     },
+    firstInput: row.first_input,
+    conversationStarted: row.conversation_started === 1,
+    firstPort: row.first_port,
   }));
 
 export type TeamRecord = z.infer<typeof teamRowSchema>;
@@ -110,7 +126,7 @@ export interface NewAgent {
   name: string;
   sessionId: string;
   soulFirstLine: string;
-  tools: string[];
+  tools: AgentTool[];
 }
 
 export interface AgentActivity {
@@ -174,6 +190,7 @@ export class TeamDatabase implements Disposable {
     this.#database.exec("PRAGMA journal_mode = WAL");
     this.#database.exec("PRAGMA synchronous = NORMAL");
     this.#database.exec(SCHEMA);
+    this.#addMissingColumns();
   }
 
   [Symbol.dispose](): void {
@@ -190,6 +207,10 @@ export class TeamDatabase implements Disposable {
         "INSERT INTO team (id, state, supervisor_pid, started_at) VALUES (1, 'starting', ?, ?)",
       )
       .run(supervisorPid, new Date().toISOString());
+  }
+
+  resumeTeam(supervisorPid: number): void {
+    this.#database.prepare("UPDATE team SET supervisor_pid = ?").run(supervisorPid);
   }
 
   setClaudeVersion(version: string): void {
@@ -216,10 +237,24 @@ export class TeamDatabase implements Disposable {
   addAgent(agent: NewAgent): void {
     this.#database
       .prepare(
-        `INSERT INTO agents (name, session_id, soul_first_line, tools, state)
-         VALUES (?, ?, ?, ?, 'working')`,
+        `INSERT INTO agents (name, session_id, soul_first_line, tools, state, conversation_started)
+         VALUES (?, ?, ?, ?, 'working', 0)`,
       )
       .run(agent.name, agent.sessionId, agent.soulFirstLine, JSON.stringify(agent.tools));
+  }
+
+  setFirstInput(name: string, input: string): void {
+    this.#database.prepare("UPDATE agents SET first_input = ? WHERE name = ?").run(input, name);
+  }
+
+  startConversation(name: string): void {
+    this.#database
+      .prepare("UPDATE agents SET conversation_started = 1, first_input = NULL WHERE name = ?")
+      .run(name);
+  }
+
+  setFirstPort(name: string, port: number): void {
+    this.#database.prepare("UPDATE agents SET first_port = ? WHERE name = ?").run(port, name);
   }
 
   addPullRequest(url: string, branch: string, agent: string): void {
@@ -258,5 +293,21 @@ export class TeamDatabase implements Disposable {
     this.#database
       .prepare("UPDATE agents SET state = ?, current_tool = NULL WHERE name = ?")
       .run(state, name);
+  }
+
+  reviveAgent(name: string): void {
+    this.#database.prepare("UPDATE agents SET state = 'working' WHERE name = ?").run(name);
+  }
+
+  #addMissingColumns(): void {
+    const present = z
+      .array(columnRowSchema)
+      .parse(this.#database.prepare("SELECT name FROM pragma_table_info('agents')").all())
+      .map(({ name }) => name);
+    for (const [name, type] of ADDED_AGENT_COLUMNS) {
+      if (!present.includes(name)) {
+        this.#database.exec(`ALTER TABLE agents ADD COLUMN ${name} ${type}`);
+      }
+    }
   }
 }

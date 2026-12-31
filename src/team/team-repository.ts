@@ -43,6 +43,10 @@ export class TeamRepository implements AsyncDisposable {
     return this.#server.clone(directory, this.description.teamBranch);
   }
 
+  reconnect(clone: string): Promise<void> {
+    return this.#server.reconnect(clone);
+  }
+
   async [Symbol.asyncDispose](): Promise<void> {
     await this.#server[Symbol.asyncDispose]();
     await this.github[Symbol.asyncDispose]();

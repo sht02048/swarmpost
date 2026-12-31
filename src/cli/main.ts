@@ -18,9 +18,7 @@ const HELP = [
   ...[...COMMANDS].map(([name, { summary }]) => `  ${name.padEnd(8)}${summary}`),
   "",
   "Usage of each command:",
-  ...[...COMMANDS.values()]
-    .filter(({ run }) => run !== undefined)
-    .map(({ usage }) => `  swarmpost ${usage} [--json]`),
+  ...[...COMMANDS.values()].map(({ usage }) => `  swarmpost ${usage} [--json]`),
   "",
   "Options:",
   "  --version  Print the version",
@@ -74,9 +72,6 @@ async function runCommand(name: string, args: string[]): Promise<void> {
   const command = COMMANDS.get(name);
   if (command === undefined) {
     throw new UsageError(`Unknown command: ${name}\nRun swarmpost --help to see the commands.`);
-  }
-  if (command.run === undefined) {
-    throw new OperatorError(`swarmpost ${name} is not implemented yet.`);
   }
   await command.run(args);
 }

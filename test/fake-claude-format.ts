@@ -17,6 +17,8 @@ const stepSchema = z.discriminatedUnion("do", [
   z.object({ do: z.literal("hold") }),
   z.object({ do: z.literal("freeze") }),
   z.object({ do: z.literal("spawn"), stdout: z.enum(["ignore", "inherit"]).default("ignore") }),
+  z.object({ do: z.literal("serve") }),
+  z.object({ do: z.literal("complain"), text: z.string() }),
   z.object({ do: z.literal("wait"), ms: z.number() }),
   z.object({
     do: z.literal("spend"),
@@ -29,17 +31,20 @@ const stepSchema = z.discriminatedUnion("do", [
 ]);
 
 const turnsSchema = z.array(z.array(stepSchema)).default([]);
+const scriptSchema = { turns: turnsSchema, resumed: turnsSchema };
 
 export const scenarioSchema = z.object({
   version: z.string().default("9.9.9 (Fake Claude)"),
   ignoreSigterm: z.boolean().default(false),
-  turns: turnsSchema,
-  peers: z.record(z.string(), z.object({ turns: turnsSchema })).default({}),
+  ...scriptSchema,
+  peers: z.record(z.string(), z.object(scriptSchema)).default({}),
 });
 
 export const recordSchema = z.discriminatedUnion("kind", [
   z.object({
     kind: z.literal("start"),
+    agent: z.string(),
+    ports: z.object({ first: z.string().optional(), range: z.string().optional() }),
     pid: z.number(),
     args: z.array(z.string()),
     envNames: z.array(z.string()),

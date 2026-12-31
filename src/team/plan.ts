@@ -4,8 +4,13 @@ import type { ReportItem } from "../contract/index.ts";
 import { hasErrorCode } from "./operator-error.ts";
 import { toOneLine } from "./soul.ts";
 
+export interface PlannedTask extends ReportItem {
+  owner: string;
+  state: string;
+}
+
 export interface Plan {
-  items: ReportItem[];
+  items: PlannedTask[];
   interpretations: string[];
 }
 
@@ -39,7 +44,7 @@ function readCells(line: string): string[] {
     .map((cell) => cell.replaceAll("\\|", "|").trim());
 }
 
-function readRow(header: string[], line: string): ReportItem[] {
+function readRow(header: string[], line: string): PlannedTask[] {
   const cells = readCells(line);
   const valueOf = (column: RegExp): string =>
     cells[header.findIndex((name) => column.test(name))] ?? "";
@@ -56,10 +61,10 @@ function readRow(header: string[], line: string): ReportItem[] {
   const state = valueOf(STATE_COLUMN) || "empty";
   const owner = valueOf(OWNER_COLUMN);
   const note = [`State in PLAN.md: ${state}`, ...(owner === "" ? [] : [`owner: ${owner}`])];
-  return [{ spec, status: readState(state), note: note.join(", ") }];
+  return [{ spec, status: readState(state), note: note.join(", "), owner, state }];
 }
 
-function readTable(lines: string[]): ReportItem[] {
+function readTable(lines: string[]): PlannedTask[] {
   const [first = "", ...rows] = lines;
   const header = readCells(first);
   return header.some((name) => STATE_COLUMN.test(name))
@@ -67,8 +72,8 @@ function readTable(lines: string[]): ReportItem[] {
     : [];
 }
 
-function readTables(lines: string[]): ReportItem[] {
-  const items: ReportItem[] = [];
+function readTables(lines: string[]): PlannedTask[] {
+  const items: PlannedTask[] = [];
   let table: string[] = [];
   for (const line of [...lines, ""]) {
     if (line.trimStart().startsWith("|")) {
@@ -81,15 +86,16 @@ function readTables(lines: string[]): ReportItem[] {
   return items;
 }
 
-function readCheckboxes(lines: string[]): ReportItem[] {
-  return lines.flatMap((line): ReportItem[] => {
+function readCheckboxes(lines: string[]): PlannedTask[] {
+  return lines.flatMap((line): PlannedTask[] => {
     const [, mark, text] = CHECKBOX.exec(line) ?? [];
     if (text === undefined) {
       return [];
     }
+    const task = { spec: text.trim(), owner: "" };
     return mark === " "
-      ? [{ spec: text.trim(), status: "not_done", note: "Not checked off in PLAN.md" }]
-      : [{ spec: text.trim(), status: "done", note: "Checked off in PLAN.md" }];
+      ? [{ ...task, status: "not_done", state: "open", note: "Not checked off in PLAN.md" }]
+      : [{ ...task, status: "done", state: "done", note: "Checked off in PLAN.md" }];
   });
 }
 

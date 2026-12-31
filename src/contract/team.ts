@@ -26,7 +26,7 @@ export type TeamState = z.infer<typeof teamStateSchema>;
 
 /**
  * State of an agent. `gone` means that it left or was ended on purpose, `dead` that its process
- * ended on its own.
+ * ended on its own. A dead agent is restarted, unless that has failed too often.
  */
 export const agentStateSchema = z.enum(["working", "idle", "gone", "dead"]);
 
@@ -166,13 +166,13 @@ export const listOutputSchema = z.object({
 /** Output of `swarmpost list --json`. */
 export type ListOutput = z.infer<typeof listOutputSchema>;
 
-/** Output of `new`, `start`, and `stop` with `--json`. */
+/** Output of `new`, `start`, `resume`, and `stop` with `--json`. */
 export const teamOutputSchema = z.object({
   protocol: z.literal(protocol),
   team: z.object({ name: teamNameSchema, state: teamStateSchema }),
 });
 
-/** Output of `new`, `start`, and `stop` with `--json`. */
+/** Output of `new`, `start`, `resume`, and `stop` with `--json`. */
 export type TeamOutput = z.infer<typeof teamOutputSchema>;
 
 /** Output of `swarmpost clean --json`. */

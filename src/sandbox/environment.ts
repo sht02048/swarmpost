@@ -1,3 +1,5 @@
+import type { PortRange } from "./ports.ts";
+
 const INHERITED_VARIABLES = [
   "ANTHROPIC_BASE_URL",
   "CLAUDE_CONFIG_DIR",
@@ -42,13 +44,21 @@ function reachBoardDirectly(): Record<string, string> {
   return { NO_PROXY: addBoard(upper || lower), no_proxy: addBoard(lower || upper) };
 }
 
+function describePorts(ports: PortRange | null): Record<string, string> {
+  return ports === null
+    ? {}
+    : { PORT: String(ports.first), SWARM_PORT_RANGE: `${ports.first}-${ports.last}` };
+}
+
 export function createAgentEnvironment(
   temporaryDirectory: string,
   subscriptionToken: string | undefined,
+  ports: PortRange | null,
 ): Record<string, string> {
   return {
     ...pick(INHERITED_VARIABLES),
     ...reachBoardDirectly(),
+    ...describePorts(ports),
     ...(subscriptionToken === undefined
       ? pick(CREDENTIAL_VARIABLES)
       : { [TOKEN_VARIABLE]: subscriptionToken }),

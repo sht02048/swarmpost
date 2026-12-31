@@ -9,7 +9,7 @@ import { OperatorError } from "./operator-error.ts";
 
 export const READY = "ready";
 export const WRAP_UP_SIGNAL = "SIGUSR2";
-export const supervisorModeSchema = z.enum(["run", "end-orphans"]);
+export const supervisorModeSchema = z.enum(["run", "resume", "end-orphans"]);
 
 function waitUntilReady(supervisor: ChildProcess, team: TeamFolder): Promise<void> {
   const ready = once(supervisor, "message").then(() => undefined);
@@ -43,7 +43,7 @@ export async function launchSupervisor(
   closeSync(log);
   await waitUntilReady(supervisor, team);
   supervisor.unref();
-  if (mode === "run" && supervisor.pid !== undefined) {
+  if (mode !== "end-orphans" && supervisor.pid !== undefined) {
     keepAwakeWhileRunning(supervisor.pid);
   }
 }

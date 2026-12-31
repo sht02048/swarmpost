@@ -44,6 +44,11 @@ export async function supervise(
     await supervisor.endOrphans();
     return;
   }
-  database.startTeam(process.pid);
+  if (mode === "resume") {
+    await supervisor.checkBeforeResume();
+    database.resumeTeam(process.pid);
+  } else {
+    database.startTeam(process.pid);
+  }
   await supervisor.run(planAgents(team), reportReady);
 }

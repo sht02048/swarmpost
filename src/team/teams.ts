@@ -106,13 +106,36 @@ export async function startTeam(teamsDir: string, name: string): Promise<TeamSta
   }
   if (supervisor === "missing") {
     throw new OperatorError(
-      `Team ${name} was already started, but its supervisor is missing. End it with: swarmpost stop ${name} --now`,
+      `Team ${name} was already started, but its supervisor is missing. Bring it back with: swarmpost resume ${name}. Or end it with: swarmpost stop ${name} --now`,
     );
   }
   if (snapshot !== undefined) {
     throw new OperatorError(`Team ${name} has already ended (${snapshot.team.state}).`);
   }
   await launchSupervisor(team, "run");
+  return readTeam(team).snapshot?.team.state ?? "starting";
+}
+
+export async function resumeTeam(teamsDir: string, name: string): Promise<TeamState> {
+  const team = requireTeam(teamsDir, name);
+  const { snapshot, supervisor } = readTeam(team);
+  if (snapshot === undefined) {
+    throw new OperatorError(
+      `Team ${name} has not been started. Start it with: swarmpost start ${name}`,
+    );
+  }
+  if (supervisor === "running") {
+    throw new OperatorError(`Team ${name} is already running.`);
+  }
+  if (supervisor === "none") {
+    throw new OperatorError(`Team ${name} has already ended (${snapshot.team.state}).`);
+  }
+  if (readReport(team) !== undefined) {
+    throw new OperatorError(
+      `Team ${name} already has its report, so there is nothing left to do. End it with: swarmpost stop ${name}`,
+    );
+  }
+  await launchSupervisor(team, "resume");
   return readTeam(team).snapshot?.team.state ?? "starting";
 }
 
@@ -172,7 +195,7 @@ export async function waitForEnd(teamsDir: string, name: string): Promise<Status
     }
     if (supervisor === "missing") {
       throw new OperatorError(
-        `The supervisor of team ${name} is missing, so the team does not end on its own. End it with: swarmpost stop ${name}`,
+        `The supervisor of team ${name} is missing, so the team does not end on its own. Bring it back with: swarmpost resume ${name}. Or end it with: swarmpost stop ${name}`,
       );
     }
     if (supervisor === "none") {
