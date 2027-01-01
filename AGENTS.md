@@ -34,8 +34,9 @@ There is no plugin system.
 
 - `main` is the only long-lived branch. It changes only through merged pull requests. Do not push to it directly.
 - In a Ganger or Orca run, use the branch the run created. Do not create another one: Ganger finds the pull request by the run's branch name.
-- Put the Linear key and its link on the first line of the pull request body. When a commit or pull request title carries the ticket number, write it as `(MIN-N)`.
+- Put the Linear key and its link on the first line of the pull request body. When a commit or pull request title carries the ticket number, write it as `(MIN-N)`. Pull requests that the Prepare release workflow opens have no Linear key.
 - CI `check` must pass before a merge.
+- To release a version, follow [`docs/releasing.md`](docs/releasing.md). Do not change `version` in `package.json` in any other pull request: a higher version on `main` makes a release tag.
 - Merge with a merge commit. Do not squash or rebase.
 - When the merge risk in the pull request body is one-way and the blast radius is large, a person merges it. Other pull requests can be merged once the independent review and CI `check` pass.
 - Do not bypass the pre-commit hook. Never use `--no-verify`.

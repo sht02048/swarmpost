@@ -4,9 +4,10 @@ on:
   pull_request:
   push:
     branches: [main]
+  workflow_call:
 
 concurrency:
-  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  group: ci-${{ (github.event_name == 'pull_request' || github.ref_type == 'tag') && github.ref || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
@@ -37,6 +38,18 @@ jobs:
         run: pnpm run test
       - name: Build
         run: pnpm run build
+      - name: Pack
+        run: npm pack
+      - name: Install the package
+        run: pnpm run check:install ./swarmpost-*.tgz
+      - name: Publish dry run
+        run: npm publish --dry-run --force ./swarmpost-*.tgz
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: package
+          path: swarmpost-*.tgz
+          if-no-files-found: error
+          retention-days: 30
 
   check:
     needs: [static]

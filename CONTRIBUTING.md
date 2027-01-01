@@ -15,6 +15,7 @@ swarmpost is one npm package, ESM only.
 | `test`                  | The fake `claude` and the harness that runs `swarmpost` as an operator would       |
 | `scripts`               | Checks that run in the pre-commit hook and CI                                      |
 | `docs/adr`              | Architecture decision records                                                      |
+| `docs/releasing.md`     | How a version gets to npm, and the setup that this needs                           |
 | `.agents/skills`        | Skills for coding agents, copied from `mattpocock/skills`                          |
 | `.agents/pr-gates.json` | The independent review that every pull request goes through                        |
 
@@ -37,6 +38,18 @@ Node runs the TypeScript source without a build:
 node src/cli/main.ts --help
 ```
 
+### Install from source
+
+To have your checkout as the `swarmpost` command, build it and link it. Run `pnpm build` again after each change:
+
+```sh
+pnpm install
+pnpm build
+npm link
+```
+
+`npm unlink -g swarmpost` removes it.
+
 ## Commands
 
 | Command                | What it does                                                        |
@@ -48,6 +61,8 @@ node src/cli/main.ts --help
 | `pnpm format:check`    | Checks formatting                                                   |
 | `pnpm check:file-size` | Fails when a code file is over 5,000 tokens (bytes / 4, rounded up) |
 | `pnpm build`           | Compiles `src` without the tests into `dist`                        |
+| `npm pack`             | Builds, then makes the tarball that npm gets                        |
+| `pnpm check:install`   | Installs a tarball in an empty folder and runs its `swarmpost`      |
 
 ## How a team runs
 
@@ -161,4 +176,4 @@ pnpm dlx skills add 'mattpocock/skills#<commit>' --skill pr tdd --agent universa
 
 The pre-commit hook stops when `node_modules` is missing. Otherwise it runs lint, format check, typecheck, and the file size check in parallel.
 
-CI (GitHub Actions) runs on pull requests and on pushes to `main`: typecheck → lint → format check → file size → test → build. The `check` job waits for every other job and fails if any of them failed, was cancelled, or was skipped. `check` is the status check that `main` requires, so do not rename it. When you add a job, add it to the `needs` of `check` and to the results that `check` tests.
+CI (GitHub Actions) runs on pull requests and on pushes to `main`: typecheck → lint → format check → file size → test → build → pack → install the package → publish dry run. It keeps the package as an artifact, which the release publishes. The `check` job waits for every other job and fails if any of them failed, was cancelled, or was skipped. `check` is the status check that `main` requires, so do not rename it. When you add a job, add it to the `needs` of `check` and to the results that `check` tests.

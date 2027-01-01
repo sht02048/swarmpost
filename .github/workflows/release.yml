@@ -1,0 +1,75 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  tag:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version-file: .nvmrc
+      - run: pnpm install --frozen-lockfile
+      - name: Check that the tag matches the version
+        run: node scripts/release.ts check-tag "$GITHUB_REF_NAME"
+      - name: Check that the tag is on main
+        run: |
+          if ! git merge-base --is-ancestor HEAD origin/main; then
+            echo "::error::$GITHUB_REF_NAME is not on main."
+            exit 1
+          fi
+
+  check:
+    needs: tag
+    if: ${{ !cancelled() && (needs.tag.result == 'success' || (github.event_name == 'workflow_dispatch' && needs.tag.result == 'skipped')) }}
+    uses: ./.github/workflows/ci.yml
+
+  publish:
+    needs: [tag, check]
+    if: ${{ !cancelled() && (needs.tag.result == 'success' || (github.event_name == 'workflow_dispatch' && needs.tag.result == 'skipped')) && needs.check.result == 'success' }}
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: package
+      - name: Publish dry run
+        if: github.event_name == 'workflow_dispatch'
+        run: npm publish --provenance --dry-run --force ./swarmpost-*.tgz
+      - name: Publish to npm
+        if: github.event_name == 'push'
+        run: npm publish --provenance ./swarmpost-*.tgz
+
+  github-release:
+    needs: publish
+    if: ${{ !cancelled() && github.event_name == 'push' && needs.publish.result == 'success' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Create the GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
+            --verify-tag --title "$GITHUB_REF_NAME" --generate-notes

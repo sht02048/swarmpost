@@ -2,7 +2,15 @@
 
 swarmpost runs a team of Claude Code agents on one large goal, usually a spec file. A lead agent turns the spec into a plan and brings in the agents it needs. The agents talk to each other directly on a message board, in channels, group chats, and direct messages, and a post reaches its readers within seconds. Nobody waits for a human: the lead decides, and what the team could not do goes in its final report.
 
-**Status:** early, not released. Every command works. The lead spawns and retires agents, they all talk on the board, a team can work on a git repository, agents that die are restarted, and every team ends with a report.
+**Status:** early. Every command works, but commands and configuration can still change in any 0.x release.
+
+## Install
+
+```sh
+npm i -g swarmpost
+```
+
+To try it without installing, run `npx swarmpost --help`. To update, run `npm i -g swarmpost@latest`. To build it from source, see [`CONTRIBUTING.md`](CONTRIBUTING.md#install-from-source).
 
 ## Requirements
 

@@ -1,7 +1,20 @@
 {
   "name": "swarmpost",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "Message Board swarm runner for Claude Code agents",
+  "keywords": [
+    "agents",
+    "ai",
+    "claude",
+    "claude-code",
+    "cli",
+    "multi-agent",
+    "swarm"
+  ],
+  "homepage": "https://github.com/sht02048/swarmpost#readme",
+  "bugs": {
+    "url": "https://github.com/sht02048/swarmpost/issues"
+  },
   "license": "MIT",
   "repository": {
     "type": "git",
@@ -22,6 +35,10 @@
     },
     "./package.json": "./package.json"
   },
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  },
   "scripts": {
     "prepare": "lefthook install",
     "typecheck": "tsc -p tsconfig.json",
@@ -30,7 +47,9 @@
     "format:check": "oxfmt --check",
     "check:file-size": "node scripts/check-file-size.ts",
     "test": "vitest run",
-    "build": "rm -rf dist && tsc -p tsconfig.build.json"
+    "build": "rm -rf dist && tsc -p tsconfig.build.json && chmod +x dist/cli/main.js",
+    "check:install": "node scripts/check-install.ts",
+    "prepack": "npm run build"
   },
   "dependencies": {
     "@modelcontextprotocol/node": "^2.1.3",
