@@ -15,19 +15,15 @@ import { z } from "zod";
 
 import { teamLimitsSchema, type TeamLimits, teamNameSchema } from "../contract/index.ts";
 import { type Repository, repositorySchema } from "../hub/repository.ts";
-import { loadConfig } from "./config.ts";
+import type { Config } from "./config.ts";
 import { hasErrorCode, OperatorError } from "./operator-error.ts";
 
 const DRAFT_PREFIX = ".draft-";
 
-const storedLimitsSchema = z
-  .looseObject({ idleMinutes: z.unknown().default(() => loadConfig().idleMinutes) })
-  .pipe(teamLimitsSchema);
-
 const manifestSchema = z.object({
   name: teamNameSchema,
   ref: z.string().nullable(),
-  limits: storedLimitsSchema,
+  limits: z.looseObject({}),
   repository: repositorySchema.nullable().default(null),
   createdAt: z.iso.datetime(),
 });
@@ -177,6 +173,10 @@ export function listTeamNames(teamsDir: string): string[] {
 
 export function readManifest(folder: TeamFolder): TeamManifest {
   return manifestSchema.parse(JSON.parse(readFileSync(folder.manifest, "utf8")));
+}
+
+export function completeLimits({ limits }: TeamManifest, { idleMinutes }: Config): TeamLimits {
+  return teamLimitsSchema.parse({ idleMinutes, ...limits });
 }
 
 export function readSpec(folder: TeamFolder): string {

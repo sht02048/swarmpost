@@ -14,9 +14,11 @@ import type {
 import { protocol } from "../contract/index.ts";
 import { createHub } from "../hub/repository.ts";
 import { type SayRequest, sendAsHuman } from "../tools/operator-access.ts";
+import type { Config } from "./config.ts";
 import { isRunning, readTeamDatabase, type TeamSnapshot } from "./database.ts";
 import {
   checkNameIsFree,
+  completeLimits,
   createTeamFolder,
   deleteTeamFolder,
   findTeamFolder,
@@ -145,8 +147,8 @@ export async function resumeTeam(teamsDir: string, name: string): Promise<TeamSt
   return readTeam(team).snapshot?.team.state ?? "starting";
 }
 
-export function readStatus(teamsDir: string, name: string): StatusOutput {
-  const team = requireTeam(teamsDir, name);
+export function readStatus(config: Config, name: string): StatusOutput {
+  const team = requireTeam(config.teamsDir, name);
   const manifest = readManifest(team);
   const { snapshot, supervisor } = readTeam(team);
   const agents = snapshot?.agents ?? [];
@@ -165,7 +167,7 @@ export function readStatus(teamsDir: string, name: string): StatusOutput {
       endedAt: snapshot?.team.endedAt ?? null,
       spec: team.spec,
       claudeVersion: snapshot?.team.claudeVersion ?? null,
-      limits: manifest.limits,
+      limits: completeLimits(manifest, config),
       runningAgents: agents.filter(isRunning).length,
       totalAgents: agents.length,
       ...(repository === null
@@ -192,8 +194,8 @@ export function readStatus(teamsDir: string, name: string): StatusOutput {
   };
 }
 
-export async function waitForEnd(teamsDir: string, name: string): Promise<StatusOutput> {
-  const team = requireTeam(teamsDir, name);
+export async function waitForEnd(config: Config, name: string): Promise<StatusOutput> {
+  const team = requireTeam(config.teamsDir, name);
   for (;;) {
     const { snapshot, supervisor } = readTeam(team);
     if (snapshot === undefined) {
@@ -206,7 +208,7 @@ export async function waitForEnd(teamsDir: string, name: string): Promise<Status
     }
     if (supervisor === "none") {
       await waitUntilSupervisorEnds(team, name, STOP_TIMEOUT_MS);
-      return readStatus(teamsDir, name);
+      return readStatus(config, name);
     }
     await delay(END_POLL_MS);
   }

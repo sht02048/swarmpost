@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { describe, expect, it } from "vitest";
 
-import { Operator, waitFor } from "../../test/operator.ts";
+import { isAlive, Operator, waitFor } from "../../test/operator.ts";
 import { createSoul } from "../../test/souls.ts";
 
 const IDLE_MS = 1_200;
@@ -77,22 +77,55 @@ describe.concurrent("a team in which everyone is idle", () => {
     expect((await operator.run("resume", "hello")).status).toBe(0);
 
     await waitFor("the question after the resume", async () =>
-      operator.inputsOfRun("lead", 1).find((line) => line.includes(question)),
+      operator
+        .inputsOfRun("lead", 1)
+        .find((line) => line.includes("supervisor → lead · 2]") && line.includes(question)),
     );
     expect((await operator.status("hello")).team.limits.idleMinutes).toBe(IDLE_MINUTES);
   });
+});
 
-  it("is asked after the time in the config file when it is from before --idle-minutes", async () => {
-    await using operator = new Operator();
+describe.concurrent("a team from before --idle-minutes", () => {
+  async function createEarlierTeam(operator: Operator): Promise<void> {
     await operator.run("new", "hello", "--spec", operator.writeSpec("1. Print hello."));
     const path = join(operator.teamsDir, "hello/team.json");
     const earlier = readFileSync(path, "utf8").replace(/,\s*"idleMinutes": \d+/, "");
     expect(earlier).not.toContain("idleMinutes");
     writeFileSync(path, earlier);
+  }
+
+  it("is asked after the time in the config file", async () => {
+    await using operator = new Operator();
+    await createEarlierTeam(operator);
     operator.writeConfig(CONFIG);
 
     expect((await operator.status("hello")).team.limits.idleMinutes).toBe(IDLE_MINUTES);
     await operator.run("start", "hello");
     await waitForQuestion(operator);
+  });
+
+  it("keeps its report when the config file is broken at its end", async () => {
+    const report = {
+      summary: "It prints hello.",
+      items: [{ spec: "1. Print hello.", status: "done" }],
+      deviations: [],
+      prs: [],
+    };
+    await using operator = new Operator({
+      turns: [[{ do: "hold" }, { do: "board", tool: "finish", input: { report } }]],
+    });
+    await createEarlierTeam(operator);
+    await operator.run("start", "hello");
+    await operator.waitForState("hello", "working");
+
+    operator.writeConfig("idleMinutes = ");
+    operator.release();
+    const [call = ""] = operator.caffeinateCalls();
+    await waitFor("the supervisor to end", async () =>
+      isAlive(Number(call.slice(3))) ? undefined : true,
+    );
+    operator.writeConfig("");
+
+    expect((await operator.status("hello")).team).toMatchObject({ state: "finished", report });
   });
 });
