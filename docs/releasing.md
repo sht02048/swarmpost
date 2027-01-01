@@ -8,9 +8,9 @@ GitHub Actions publishes swarmpost to npm. There is no changelog file: each GitH
 2. Merge the pull request when CI `check` passes. **Tag release** sees on `main` that the version went up and makes the tag `v0.2.0` on the merge commit.
 3. The tag starts **Release**. It checks that the tag matches `package.json` and is on `main`, runs CI on the tagged commit, publishes the package that CI built and installed, and makes the GitHub Release.
 
-When a job fails, fix the cause and use **Re-run failed jobs**. A version that is on npm cannot be published again, so a mistake in a published version needs a new version.
+When a job fails, fix the cause and use **Re-run failed jobs**. GitHub allows that for 30 days and keeps the package as long. After that, an administrator can push the tag by hand. A version that is on npm cannot be published again, so a mistake in a published version needs a new version.
 
-Running **Release** by hand from the Actions tab is a dry run. It does everything up to `npm publish --dry-run` and publishes nothing. The dry runs use `--force` because npm otherwise refuses one for a version that is already published.
+Running **Release** by hand from the Actions tab is a dry run. It runs CI and `npm publish --dry-run`, and publishes nothing. It does not check a tag, and it passes even when the trusted publisher is missing. The dry runs use `--force` because npm otherwise refuses one for a version that is already published.
 
 ## npm
 

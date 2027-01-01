@@ -37,12 +37,12 @@ jobs:
 
   check:
     needs: tag
-    if: ${{ !cancelled() && needs.tag.result != 'failure' }}
+    if: ${{ !cancelled() && (needs.tag.result == 'success' || (github.event_name == 'workflow_dispatch' && needs.tag.result == 'skipped')) }}
     uses: ./.github/workflows/ci.yml
 
   publish:
     needs: [tag, check]
-    if: ${{ !cancelled() && needs.tag.result != 'failure' && needs.check.result == 'success' }}
+    if: ${{ !cancelled() && (needs.tag.result == 'success' || (github.event_name == 'workflow_dispatch' && needs.tag.result == 'skipped')) && needs.check.result == 'success' }}
     runs-on: ubuntu-latest
     permissions:
       id-token: write

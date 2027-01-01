@@ -47,7 +47,7 @@
     "format:check": "oxfmt --check",
     "check:file-size": "node scripts/check-file-size.ts",
     "test": "vitest run",
-    "build": "rm -rf dist && tsc -p tsconfig.build.json",
+    "build": "rm -rf dist && tsc -p tsconfig.build.json && chmod +x dist/cli/main.js",
     "check:install": "node scripts/check-install.ts",
     "prepack": "npm run build"
   },

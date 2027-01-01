@@ -47,6 +47,10 @@ jobs:
       - name: Raise the version
         run: |
           node scripts/release.ts bump "$VERSION"
+          if git ls-remote --exit-code --heads origin "release/v$VERSION" > /dev/null; then
+            echo "::error::The branch release/v$VERSION already exists. Merge its pull request, or close it and delete the branch."
+            exit 1
+          fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git switch -c "release/v$VERSION"

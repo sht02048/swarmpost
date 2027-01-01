@@ -61,6 +61,10 @@ jobs:
           GH_TOKEN: ${{ steps.app.outputs.token }}
           TAG: ${{ needs.decide.outputs.tag }}
         run: |
+          if [ "$(gh api "repos/$GITHUB_REPOSITORY/commits/$TAG" --jq .sha 2> /dev/null)" = "$GITHUB_SHA" ]; then
+            echo "$TAG is already at $GITHUB_SHA."
+            exit 0
+          fi
           gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" \
             -f "ref=refs/tags/$TAG" -f "sha=$GITHUB_SHA" > /dev/null
           echo "Made $TAG at $GITHUB_SHA. It starts the Release workflow."

@@ -1,5 +1,13 @@
 import { execFileSync } from "node:child_process";
-import { cpSync, mkdtempSync, readFileSync, rmSync, symlinkSync } from "node:fs";
+import {
+  accessSync,
+  constants,
+  cpSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -71,5 +79,9 @@ describe("the npm package", () => {
     expect(readFileSync(join(checkout, "dist/cli/main.js"), "utf8")).toMatch(
       /^#!\/usr\/bin\/env node\n/,
     );
+  });
+
+  it("is built with an executable command, so that a linked checkout still runs", () => {
+    expect(() => accessSync(join(checkout, "dist/cli/main.js"), constants.X_OK)).not.toThrow();
   });
 });
