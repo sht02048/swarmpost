@@ -111,7 +111,7 @@ export class Roster {
       database: services.database,
     });
     this.#idleWatch = new IdleWatch(
-      services.config.idleMinutes * MINUTE_MS,
+      services.limits.idleMinutes * MINUTE_MS,
       () => this.#askLeadToFinish(),
       services.onError,
     );
@@ -193,11 +193,11 @@ export class Roster {
   }
 
   #askLeadToFinish(): void {
-    const { board, config } = this.#services;
+    const { board, limits } = this.#services;
     board.post({
       author: SUPERVISOR,
       to: [LEAD],
-      body: `Everyone has been idle for ${config.idleMinutes} minutes. Finish with a report, or post the next work.`,
+      body: `Everyone has been idle for ${limits.idleMinutes} minutes. Finish with a report, or post the next work.`,
     });
   }
 

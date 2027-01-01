@@ -128,7 +128,7 @@ function runClean(args: string[]): void {
 }
 
 const TEAM_OPTIONS =
-  "[--repo <address or path> --base <branch>] [--ref <text>] [--max-agents <n>] [--max-total <n>] [--hours <h>]";
+  "[--repo <address or path> --base <branch>] [--ref <text>] [--max-agents <n>] [--max-total <n>] [--hours <h>] [--idle-minutes <m>]";
 
 export const COMMANDS = new Map<string, Command>([
   [

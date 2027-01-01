@@ -21,12 +21,25 @@ describe.concurrent("new", () => {
       state: "starting",
       supervisor: "none",
       startedAt: null,
-      limits: { maxAgents: 8, maxTotal: 16, hours: null },
+      limits: { maxAgents: 8, maxTotal: 16, hours: null, idleMinutes: 30 },
     });
     expect(operator.starts()).toEqual([]);
 
     await operator.run("start", "hello");
     expect((await operator.waitForState("hello", "idle")).team.startedAt).not.toBeNull();
+  });
+
+  it("keeps the idle minutes of the team apart from those in the config file", async () => {
+    await using operator = new Operator();
+    operator.writeConfig("idleMinutes = 7");
+    const spec = operator.writeSpec("1. Print hello.");
+
+    await operator.run("new", "own", "--spec", spec, "--idle-minutes", "5");
+    await operator.run("new", "default", "--spec", spec);
+    operator.writeConfig("idleMinutes = 9");
+
+    expect((await operator.status("own")).team.limits.idleMinutes).toBe(5);
+    expect((await operator.status("default")).team.limits.idleMinutes).toBe(7);
   });
 
   it("refuses a name that is taken", async () => {
@@ -60,6 +73,14 @@ describe.concurrent("new", () => {
     ["no name", ["--spec", "spec.md"], "name of one team"],
     ["a fraction of an agent", ["hello", "--spec", "spec.md", "--max-agents", "1.5"], "whole"],
     ["no time", ["hello", "--spec", "spec.md", "--hours", "0"], "positive"],
+    ["no idle time", ["hello", "--spec", "spec.md", "--idle-minutes", "0"], "positive"],
+    ["a negative idle time", ["hello", "--spec", "spec.md", "--idle-minutes=-1"], "positive"],
+    [
+      "a negative idle time after a space",
+      ["hello", "--spec", "spec.md", "--idle-minutes", "-1"],
+      "ambiguous",
+    ],
+    ["an idle time in words", ["hello", "--spec", "spec.md", "--idle-minutes", "abc"], "positive"],
     [
       "more agents at once than in total",
       ["hello", "--spec", "spec.md", "--max-agents", "3", "--max-total", "2"],
@@ -90,10 +111,15 @@ describe.concurrent("start", () => {
   it("refuses an option that only a new team can take", async () => {
     await using operator = new Operator();
 
-    const { status, stderr } = await operator.run("start", "hello", "--ref", "ACME-1");
+    for (const [option, value] of [
+      ["--ref", "ACME-1"],
+      ["--idle-minutes", "5"],
+    ] as const) {
+      const { status, stderr } = await operator.run("start", "hello", option, value);
 
-    expect(status).toBe(2);
-    expect(stderr).toContain("--ref needs --spec");
+      expect(status).toBe(2);
+      expect(stderr).toContain(`${option} needs --spec`);
+    }
   });
 });
 

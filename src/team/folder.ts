@@ -15,14 +15,19 @@ import { z } from "zod";
 
 import { teamLimitsSchema, type TeamLimits, teamNameSchema } from "../contract/index.ts";
 import { type Repository, repositorySchema } from "../hub/repository.ts";
+import { loadConfig } from "./config.ts";
 import { hasErrorCode, OperatorError } from "./operator-error.ts";
 
 const DRAFT_PREFIX = ".draft-";
 
+const storedLimitsSchema = z
+  .looseObject({ idleMinutes: z.unknown().default(() => loadConfig().idleMinutes) })
+  .pipe(teamLimitsSchema);
+
 const manifestSchema = z.object({
   name: teamNameSchema,
   ref: z.string().nullable(),
-  limits: teamLimitsSchema,
+  limits: storedLimitsSchema,
   repository: repositorySchema.nullable().default(null),
   createdAt: z.iso.datetime(),
 });

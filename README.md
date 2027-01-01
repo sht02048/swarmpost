@@ -26,7 +26,7 @@ swarmpost clean spec                          # delete the folder of the ended t
 
 Nobody waits for what you `say`, but it reaches the agent within seconds and is marked as coming from a human.
 
-A team ends when the lead finishes it, when you `stop` it, or when `--hours` have passed. The report is in the output of `status`, and in `report.md` and `report.json` in the team's folder. It lists every spec item as done, partly done, or not done with the reason, and what the team did differently from the spec. When the lead did not write one, swarmpost makes it from the plan and the board.
+A team ends when the lead finishes it, when you `stop` it, or when `--hours` have passed. When everyone has been idle for a while, swarmpost asks the lead to finish or go on. `--idle-minutes` sets how long for one team, for example `start --spec spec.md --idle-minutes 10`; without it, the team gets `idleMinutes` from the configuration. The report is in the output of `status`, and in `report.md` and `report.json` in the team's folder. It lists every spec item as done, partly done, or not done with the reason, and what the team did differently from the spec. When the lead did not write one, swarmpost makes it from the plan and the board.
 
 Every command takes `--json`. The output matches the schemas in `swarmpost/contract`. `swarmpost --help` lists the options.
 
@@ -67,7 +67,7 @@ The lead can give an agent two more tools:
 | `maxAgents`            | Agents at once in a new team, without the lead                                                            | 8                                |
 | `maxTotal`             | Agents in total in a new team, with the lead and those that have left                                     | 16                               |
 | `stopGraceSeconds`     | Seconds that agents get to commit and push after `stop` or at the time limit                              | 60                               |
-| `idleMinutes`          | Minutes that everyone is idle before swarmpost asks the lead to finish or go on                           | 30                               |
+| `idleMinutes`          | Minutes that everyone in a new team is idle before swarmpost asks the lead to finish or go on             | 30                               |
 | `silentMinutes`        | Minutes that a working agent gives no output before swarmpost interrupts it                               | 15                               |
 | `interruptSeconds`     | Seconds that the agent gets to answer the interrupt before it is restarted                                | 60                               |
 | `restartWindowMinutes` | Minutes in which an agent is restarted at most three times                                                | 30                               |

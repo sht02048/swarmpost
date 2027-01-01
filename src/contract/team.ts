@@ -46,12 +46,14 @@ export type SupervisorState = z.infer<typeof supervisorStateSchema>;
  * Limits of a team. `maxAgents` counts the agents that are working or idle, without the lead.
  * `maxTotal` counts every agent that the team has made, with the lead and those that have left.
  * `hours` is null when the team has no time limit.
+ * `idleMinutes` is how long every agent is idle before the lead is asked to finish or go on.
  */
 export const teamLimitsSchema = z
   .object({
     maxAgents: z.int().positive(),
     maxTotal: z.int().positive(),
     hours: z.number().positive().nullable(),
+    idleMinutes: z.number().positive(),
   })
   .refine(({ maxAgents, maxTotal }) => maxAgents <= maxTotal, {
     message: "maxAgents must not be larger than maxTotal",

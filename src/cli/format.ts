@@ -41,7 +41,7 @@ function agentRow(agent: AgentStatus): string[] {
 }
 
 export function formatStatus({ team, agents }: StatusOutput): string {
-  const { maxAgents, maxTotal, hours } = team.limits;
+  const { maxAgents, maxTotal, hours, idleMinutes } = team.limits;
   const lines = [
     ["Team", team.name],
     ["State", team.failure === null ? team.state : `${team.state}: ${team.failure}`],
@@ -51,7 +51,10 @@ export function formatStatus({ team, agents }: StatusOutput): string {
     ["Ended", team.endedAt ?? NONE],
     ["Spec", team.spec],
     ["Claude", team.claudeVersion ?? NONE],
-    ["Limits", `${maxAgents} at once besides lead, ${maxTotal} in total, ${hours ?? "no"} hours`],
+    [
+      "Limits",
+      `${maxAgents} at once besides lead, ${maxTotal} in total, ${hours ?? "no"} hours, ${idleMinutes} idle minutes`,
+    ],
     ["Agents", `${team.runningAgents} running, ${team.totalAgents} in total`],
     ...(team.repo === undefined
       ? []
