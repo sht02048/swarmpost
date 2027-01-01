@@ -118,9 +118,9 @@ describe.concurrent("a team from before --idle-minutes", () => {
     await operator.run("start", "hello");
     await operator.waitForState("hello", "working");
 
+    const call = await waitFor("caffeinate", async () => operator.caffeinateCalls()[0]);
     operator.writeConfig("idleMinutes = ");
     operator.release();
-    const [call = ""] = operator.caffeinateCalls();
     await waitFor("the supervisor to end", async () =>
       isAlive(Number(call.slice(3))) ? undefined : true,
     );
