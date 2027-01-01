@@ -1,0 +1,61 @@
+# Releasing
+
+GitHub Actions publishes swarmpost to npm. There is no changelog file: each GitHub Release lists the pull requests that were merged since the one before.
+
+## Make a release
+
+1. In the Actions tab, run **Prepare release** on `main` with the new version, without the `v`, such as `0.2.0`. It raises `version` in `package.json` on the branch `release/v0.2.0` and opens a pull request. The version must be higher than the current one and look like `1.2.3`. Prereleases are not supported.
+2. Merge the pull request when CI `check` passes. **Tag release** sees on `main` that the version went up and makes the tag `v0.2.0` on the merge commit.
+3. The tag starts **Release**. It checks that the tag matches `package.json` and is on `main`, runs CI on the tagged commit, publishes the package that CI built and installed, and makes the GitHub Release.
+
+When a job fails, fix the cause and use **Re-run failed jobs**. A version that is on npm cannot be published again, so a mistake in a published version needs a new version.
+
+Running **Release** by hand from the Actions tab is a dry run. It does everything up to `npm publish --dry-run` and publishes nothing. The dry runs use `--force` because npm otherwise refuses one for a version that is already published.
+
+## npm
+
+The repository has no npm token. npm trusts the workflow `release.yml` of this repository ([trusted publishing](https://docs.npmjs.com/trusted-publishers)), and every version that it publishes has a provenance statement. npm checks the name of the workflow that was started, so do not rename `release.yml` or call it from another workflow without changing the trusted publisher.
+
+A trusted publisher can only be added to a package that exists, and npm drops a new one that has not published within two days. The first time, or when the trusted publisher has to be made again:
+
+1. If the package is not on npm yet, claim the name from an up-to-date `main` with a version below the first release. `--no-provenance` is needed because only CI can make a provenance statement:
+
+   ```sh
+   npm login
+   npm pkg set version=0.0.0
+   npm publish --no-provenance
+   git restore package.json
+   ```
+
+2. Add the trusted publisher, in the package settings on npmjs.com or with npm 11.15 or later. Allow `npm publish`; by default npm allows only staged publishing:
+
+   ```sh
+   npm trust github swarmpost --repo sht02048/swarmpost --file release.yml --allow-publish
+   ```
+
+3. Publish a version through **Release** within two days.
+
+## Release app
+
+A tag or pull request that is made with the `GITHUB_TOKEN` of a workflow does not start other workflows, so **Prepare release** and **Tag release** use a GitHub App. Without it, they stop with an error that points here. To set it up once:
+
+1. Create a GitHub App without a webhook and with the repository permissions **Contents** and **Pull requests**, both read and write. An app that already does this for another repository works too.
+2. Install the app on this repository.
+3. Create the environment `release-bot` and let only `main` use it:
+
+   ```sh
+   gh api --method PUT repos/sht02048/swarmpost/environments/release-bot \
+     -F 'deployment_branch_policy[protected_branches]=false' \
+     -F 'deployment_branch_policy[custom_branch_policies]=true'
+   gh api --method POST repos/sht02048/swarmpost/environments/release-bot/deployment-branch-policies \
+     -f name=main -f type=branch
+   ```
+
+4. Store the app's ID and private key in it, then delete the local key file:
+
+   ```sh
+   gh secret set RELEASE_APP_ID --env release-bot --repo sht02048/swarmpost --body <app-id>
+   gh secret set RELEASE_APP_PRIVATE_KEY --env release-bot --repo sht02048/swarmpost < <key>.pem
+   ```
+
+If **Tag release** failed because the app was missing, re-run its failed jobs to make the tag.
