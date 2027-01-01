@@ -110,13 +110,15 @@ describe.concurrent("start --spec", () => {
       "5",
       "--hours",
       "1.5",
+      "--idle-minutes",
+      "5",
     );
 
     const { team } = await operator.waitForState("hello", "idle");
     expect(team).toMatchObject({
       ref: "ACME-7: a & b",
       claudeVersion: "1.2.3 (Fake Claude)",
-      limits: { maxAgents: 2, maxTotal: 5, hours: 1.5 },
+      limits: { maxAgents: 2, maxTotal: 5, hours: 1.5, idleMinutes: 5 },
     });
     expect(readFileSync(team.spec, "utf8")).toBe(SPEC);
     expect(statSync(team.spec).mode & 0o222).toBe(0);

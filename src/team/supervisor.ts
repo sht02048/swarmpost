@@ -10,7 +10,7 @@ import { BoardServer } from "../tools/board-server.ts";
 import { saveOperatorAccess } from "../tools/operator-access.ts";
 import { type Config, loadConfig } from "./config.ts";
 import { type AgentRecord, isRunning, type TeamDatabase } from "./database.ts";
-import { agentFolder, readManifest, type TeamFolder } from "./folder.ts";
+import { agentFolder, completeLimits, readManifest, type TeamFolder } from "./folder.ts";
 import { LEAD } from "./lead.ts";
 import { describeError } from "./operator-error.ts";
 import { addPullRequests, createDefaultReport, readReport, saveReport } from "./report.ts";
@@ -156,7 +156,9 @@ export class Supervisor {
     onReady();
     const config = loadConfig();
     this.#database.setClaudeVersion(await readClaudeVersion(config.claudeCommand, this.#stop.now));
-    const { limits, repository } = readManifest(this.#team);
+    const manifest = readManifest(this.#team);
+    const limits = completeLimits(manifest, config);
+    const { repository } = manifest;
     await using teamRepository =
       repository === null ? undefined : await TeamRepository.open(this.#team, repository, config);
     const onError = (error: unknown): void => this.#broken.reject(error);

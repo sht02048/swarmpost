@@ -123,7 +123,7 @@ lead ends on its own, or the supervisor cannot go on                            
 
 The report is the one that lead gave to `finish`, which is saved at once so that it survives a killed supervisor. Pull requests that agents opened are added to it. Without it, `report.ts` makes one from `PLAN.md`, the last posts, and the last activity of each agent. `plan.ts` reads the form of `PLAN.md` that `prompts/lead-rules.md` gives, so change them together.
 
-When every agent has been idle for `idleMinutes`, `IdleWatch` lets `supervisor` ask lead once, by DM. It asks again only after an agent has used a tool since the last question.
+When every agent has been idle for the `idleMinutes` in the limits of the team, `IdleWatch` lets `supervisor` ask lead once, by DM. It asks again only after an agent has used a tool since the last question.
 
 `AgentInput` is the only code that writes to an agent's stdin. `swarmpost chat` and `status` read the database themselves.
 

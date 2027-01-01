@@ -81,8 +81,8 @@ function runList(args: string[]): void {
 
 async function runStatus(args: string[]): Promise<void> {
   const { json, name, wait } = parseStatus(args);
-  const { teamsDir } = loadConfig();
-  const output = wait ? await waitForEnd(teamsDir, name) : readStatus(teamsDir, name);
+  const config = loadConfig();
+  const output = wait ? await waitForEnd(config, name) : readStatus(config, name);
   print(json, output, formatStatus(output));
 }
 
@@ -128,7 +128,7 @@ function runClean(args: string[]): void {
 }
 
 const TEAM_OPTIONS =
-  "[--repo <address or path> --base <branch>] [--ref <text>] [--max-agents <n>] [--max-total <n>] [--hours <h>]";
+  "[--repo <address or path> --base <branch>] [--ref <text>] [--max-agents <n>] [--max-total <n>] [--hours <h>] [--idle-minutes <m>]";
 
 export const COMMANDS = new Map<string, Command>([
   [

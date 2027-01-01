@@ -21,11 +21,20 @@ const TEAM_OPTIONS = {
   "max-agents": { type: "string" },
   "max-total": { type: "string" },
   hours: { type: "string" },
+  "idle-minutes": { type: "string" },
   repo: { type: "string" },
   base: { type: "string" },
 } as const;
 
-const TEAM_ONLY_OPTIONS = ["ref", "max-agents", "max-total", "hours", "repo", "base"] as const;
+const TEAM_ONLY_OPTIONS = [
+  "ref",
+  "max-agents",
+  "max-total",
+  "hours",
+  "idle-minutes",
+  "repo",
+  "base",
+] as const;
 
 const FALLBACK_NAME = "team";
 const DERIVED_NAME_LENGTH = 50;
@@ -86,7 +95,12 @@ function readLimits(values: TeamOptions, config: Config): TeamLimits {
   if (maxAgents > maxTotal) {
     throw new UsageError("--max-agents must not be larger than --max-total.");
   }
-  return { maxAgents, maxTotal, hours: readPositive("hours", values.hours) ?? null };
+  return {
+    maxAgents,
+    maxTotal,
+    hours: readPositive("hours", values.hours) ?? null,
+    idleMinutes: readPositive("idle-minutes", values["idle-minutes"]) ?? config.idleMinutes,
+  };
 }
 
 function readSpecFile(path: string): string {
