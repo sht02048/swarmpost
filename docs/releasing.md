@@ -8,7 +8,7 @@ Versions follow [SemVer](https://semver.org), and swarmpost stays on `0.x` for n
 
 - A release with new features or with a change to what other programs read raises the minor version, such as `0.1.0` to `0.2.0`.
 - A release with only fixes raises the patch version, such as `0.1.0` to `0.1.1`.
-- What other programs read is the `swarmpost/contract` schemas: the `--json` outputs and the board MCP tools. When a change breaks them, also raise `protocol` in `src/contract`. Programs such as Ganger refuse a swarmpost that speaks another protocol.
+- What other programs read is the `swarmpost/contract` module: the `--json` outputs, the input and output of every board MCP tool and of the tools that the supervisor runs, and the agent settings. When a change breaks them, also raise `protocol` in `src/contract/protocol.ts`. Programs such as Ganger refuse a swarmpost that speaks another protocol.
 - `1.0.0` waits until `protocol` has settled.
 
 There is no release schedule. A maintainer decides when to release and starts **Prepare release** by hand. Agents and Ganger runs do not start a release.
