@@ -10,7 +10,13 @@ swarmpost runs a team of Claude Code agents on one large goal, usually a spec fi
 npm i -g swarmpost
 ```
 
-To try it without installing, run `npx swarmpost --help`. To update, run `npm i -g swarmpost@latest`. To build it from source, see [`CONTRIBUTING.md`](CONTRIBUTING.md#install-from-source).
+Or with Homebrew, which brings its own Node:
+
+```sh
+brew install sht02048/tap/swarmpost
+```
+
+To try it without installing, run `npx swarmpost --help`. To update, run `npm i -g swarmpost@latest` or `brew upgrade swarmpost`. To build it from source, see [`CONTRIBUTING.md`](CONTRIBUTING.md#install-from-source).
 
 ## Requirements
 
