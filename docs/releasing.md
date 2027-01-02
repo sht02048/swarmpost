@@ -2,6 +2,17 @@
 
 GitHub Actions stages swarmpost on npm, and a maintainer approves it with 2FA. There is no changelog file: each GitHub Release lists the pull requests that were merged since the one before.
 
+## Versioning
+
+Versions follow [SemVer](https://semver.org), and swarmpost stays on `0.x` for now. npm treats the minor version of a `0.x` package like a major one: `^0.1.0` takes `0.1.5` but not `0.2.0`.
+
+- A release with new features or with a change to what other programs read raises the minor version, such as `0.1.0` to `0.2.0`.
+- A release with only fixes raises the patch version, such as `0.1.0` to `0.1.1`.
+- What other programs read is the `swarmpost/contract` schemas: the `--json` outputs and the board MCP tools. When a change breaks them, also raise `protocol` in `src/contract`. Programs such as Ganger refuse a swarmpost that speaks another protocol.
+- `1.0.0` waits until `protocol` has settled.
+
+There is no release schedule. A maintainer decides when to release and starts **Prepare release** by hand. Agents and Ganger runs do not start a release.
+
 ## Make a release
 
 1. In the Actions tab, run **Prepare release** on `main` with the new version, without the `v`, such as `0.2.0`. It raises `version` in `package.json` on the branch `release/v0.2.0` and opens a pull request. The version must be higher than the current one and look like `1.2.3`. Prereleases are not supported.
