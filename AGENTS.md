@@ -37,6 +37,7 @@ There is no plugin system.
 - Put the Linear key and its link on the first line of the pull request body. When a commit or pull request title carries the ticket number, write it as `(MIN-N)`. Pull requests that the Prepare release workflow opens have no Linear key.
 - CI `check` must pass before a merge.
 - To release a version, follow [`docs/releasing.md`](docs/releasing.md). Do not change `version` in `package.json` in any other pull request: a higher version on `main` makes a release tag.
+- A maintainer decides when to release. Agents and Ganger runs do not start **Prepare release**, merge a release pull request, or push a `v*` tag. How the version goes up is in [Versioning](docs/releasing.md#versioning).
 - Merge with a merge commit. Do not squash or rebase.
 - When the merge risk in the pull request body is one-way and the blast radius is large, a person merges it. Other pull requests can be merged once the independent review and CI `check` pass.
 - Do not bypass the pre-commit hook. Never use `--no-verify`.
