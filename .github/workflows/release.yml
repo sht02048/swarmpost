@@ -50,15 +50,17 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: 24
+      - name: Use an npm that can stage
+        run: npm install -g npm@11.21.3
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           name: package
       - name: Publish dry run
         if: github.event_name == 'workflow_dispatch'
-        run: npm publish --provenance --dry-run --force ./swarmpost-*.tgz
-      - name: Publish to npm
+        run: npm stage publish --provenance --dry-run --force ./swarmpost-*.tgz
+      - name: Stage on npm
         if: github.event_name == 'push'
-        run: npm publish --provenance ./swarmpost-*.tgz
+        run: npm stage publish --provenance ./swarmpost-*.tgz
 
   github-release:
     needs: publish
