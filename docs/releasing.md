@@ -8,7 +8,7 @@ GitHub Actions stages swarmpost on npm, and a maintainer approves it with 2FA. T
 2. Merge the pull request when CI `check` passes. **Tag release** sees on `main` that the version went up and makes the tag `v0.2.0` on the merge commit.
 3. The tag starts **Release**. It checks that the tag matches `package.json` and is on `main`, runs CI on the tagged commit, stages the package that CI built and installed, and makes the GitHub Release.
 4. Approve the staged version with 2FA, in the **Staged Packages** tab on npmjs.com or with `npm stage list` and `npm stage approve <stage-id>`. Until then nobody can install it.
-5. Update the Homebrew formula: in [`sht02048/homebrew-tap`](https://github.com/sht02048/homebrew-tap), change `url` and `sha256` in `Formula/swarmpost.rb` to the new tarball. Its CI installs and tests the formula on macOS.
+5. Update the Homebrew formula in a pull request to [`sht02048/homebrew-tap`](https://github.com/sht02048/homebrew-tap): change `url` and `sha256` in `Formula/swarmpost.rb` to the new tarball, and merge it once its CI, which installs and tests the formula on macOS, passes. npm lists only sha512, so take the `sha256` from `curl -sL <tarball-url> | shasum -a 256`.
 
 When a job fails, fix the cause and use **Re-run failed jobs**. GitHub allows that for 30 days and keeps the package as long. After that, an administrator can push the tag by hand. A version that is on npm cannot be published again, so a mistake in a published version needs a new version.
 

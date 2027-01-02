@@ -10,7 +10,7 @@ swarmpost runs a team of Claude Code agents on one large goal, usually a spec fi
 npm i -g swarmpost
 ```
 
-Or with Homebrew, which brings its own Node:
+Or with Homebrew, which installs Node 24 or later if you don't have it:
 
 ```sh
 brew install sht02048/tap/swarmpost
